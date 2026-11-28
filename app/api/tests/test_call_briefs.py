@@ -558,3 +558,20 @@ def test_the_call_offers_start_or_remove_and_never_snooze():
     names = {tool["name"] for tool in TOOLS}
     assert {"confirm_start", "remove_item", "end_call"} <= names and "snooze" not in names
     assert "Never offer to snooze" in ANSWER_SYSTEM
+
+
+def test_a_briefing_never_greets_twice_or_names_the_day():
+    """Seen in Manoj's call test (2026-11-29): briefings written the night before said
+    "Good morning, Manoj" after the call's own greeting, and "on Sunday at 09:30"."""
+    from datetime import UTC, datetime
+
+    from yggdress_app.call_briefs import BRIEF_SYSTEM, _when, without_greeting
+
+    assert without_greeting("Good morning, Manoj. Your swim starts at 09:30.") == (
+        "Your swim starts at 09:30."
+    )
+    assert without_greeting("Hello! Swim at 09:30.") == "Swim at 09:30."
+    assert without_greeting("Your swim starts at 09:30.") == "Your swim starts at 09:30."
+    item = {"starts_at": datetime(2026, 11, 29, 8, 30, tzinfo=UTC), "timezone": "Europe/Berlin"}
+    assert _when(item) == "09:30"
+    assert "never greet him" in BRIEF_SYSTEM and "At most 2 short spoken sentences" in BRIEF_SYSTEM
