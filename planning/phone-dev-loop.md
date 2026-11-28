@@ -157,3 +157,11 @@ version code, same key).
   force-stop, warm the bundle with curl, relaunch with the deep link.
   Trap: the claude-code-action `review` check fails (GitHub App not installed); not
   required, ignore.
+- 2026-11-28 22:30: folders verified on the phone after #82: 9 named areas with their
+  notes, "New note here" in each; created "Claude test folder" (prod: brain.areas row
+  20, `add` folder change row, Lia's maps name it), removed it from the phone (row gone,
+  `remove` change row, maps no longer name it). #82's web deploy was SKIPPED because
+  main CI hit a flaky Temporal test (test_real_workflow_review_restart...); after a
+  re-run passed, deployed with `railway.exe redeploy --service web --commit <sha> --yes`.
+  Slow: Notes first load ~15-25 s, and removing a folder waits on a full note reload.
+  Open: Manoj to confirm "Inbox" = cross for notes of a removed folder.
