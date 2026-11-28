@@ -146,3 +146,14 @@ version code, same key).
   Fix #80: writes wait 45 s, reads 6 s; Save names a missing title/description.
   Trap: the prod DB public proxy sometimes resets the first connection; just retry.
   Trap: Notes search is server-side, so phone-local drafts don't show in results.
+- 2026-11-28 21:52: permanent delete verified on the phone end to end ("Claude delete
+  test"): preview dialog, delete, list back to 82; prod read-only: note row gone, one
+  `remove` change row holding only the title, Lia's maps no longer name it.
+  Free folders shipped (#81, no schema migration: folders are brain.areas rows from 20).
+  Phone check after #81 found: folders showed 0 notes and every area twice (notes carry
+  the area code `01`, list keyed by value `01-health`), and the delete dialog said
+  "synthetic note" for a live note. Both fixed in #82.
+  Trap: after a deploy the dev app can hang on a Metro timeout ("isn't responding"):
+  force-stop, warm the bundle with curl, relaunch with the deep link.
+  Trap: the claude-code-action `review` check fails (GitHub App not installed); not
+  required, ignore.
