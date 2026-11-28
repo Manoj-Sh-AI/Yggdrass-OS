@@ -547,3 +547,14 @@ def test_bye_on_a_call_you_started_is_flagged_for_the_event_loop_not_run_in_the_
 
     owner = Owner()
     assert answer_turn(owner, "Okay, bye") == GOODBYE and owner.wants_end
+
+
+def test_the_call_offers_start_or_remove_and_never_snooze():
+    """Manoj, 2026-11-28: two choices on a reminder call, start or remove; no snooze."""
+    from yggdress_app.call_briefs import ANSWER_SYSTEM, TOOLS, question
+
+    assert question({"kind": "event_start"}) == "Shall I mark it as started, or remove it?"
+    assert "snooze" not in question({"kind": "event_start"})
+    names = {tool["name"] for tool in TOOLS}
+    assert {"confirm_start", "remove_item", "end_call"} <= names and "snooze" not in names
+    assert "Never offer to snooze" in ANSWER_SYSTEM

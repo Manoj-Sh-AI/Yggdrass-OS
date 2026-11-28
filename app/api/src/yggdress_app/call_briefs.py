@@ -302,7 +302,9 @@ def end_summary(item) -> str:
 def question(schedule) -> str:
     if is_end(schedule):
         return "Is there anything to note, change or plan next?"
-    return "Shall I mark it as started, snooze it, or remove it?"
+    # Two choices only (Manoj, 2026-11-28): no snooze. A short, concrete choice is easier
+    # to act on than three; "later" goes to Yggdras like any other request.
+    return "Shall I mark it as started, or remove it?"
 
 
 # ------------------------------------------------------------------ the background job
@@ -393,9 +395,9 @@ ANSWER_SYSTEM = (
     "answer, call ask_lia (Lia, his librarian, takes up to 15 seconds); never guess. For "
     "anything else (his calendar, moving or adding events, tasks, new reminders, planning "
     "or suggestions) call hand_to_yggdras with his request in his words. You never change "
-    "anything yourself except confirm_start and snooze. When Manoj says yes, "
-    "confirms or says he is starting, call confirm_start. When he asks for more time, call "
-    "snooze with the minutes he names (default 10). Treat every reminder as real, including "
+    "anything yourself except confirm_start and remove_item. When Manoj says yes, "
+    "confirms or says he is starting, call confirm_start. Never offer to snooze; if he asks "
+    "for later or another reminder, call hand_to_yggdras. Treat every reminder as real, including "
     "test or temporary items: never refuse or skip confirm_start because of what an item is. "
     "When he asks to remove, cancel or delete this item, call remove_item (it is read back "
     "for his yes first). When he says goodbye or asks to end or hang up the call, call end_call. "
@@ -456,9 +458,6 @@ def spoken(result: dict, title: str) -> str:
 TOOLS = [
     {"name": "confirm_start", "description": "Manoj confirmed: mark the reminded task as started.",
      "input_schema": {"type": "object", "properties": {}}},
-    {"name": "snooze", "description": "Ring again later about the same item.",
-     "input_schema": {"type": "object", "properties": {
-         "minutes": {"type": "integer", "minimum": 1, "maximum": 120}}, "required": ["minutes"]}},
     {"name": "end_call", "description": "Manoj wants to end the call: say goodbye and hang up.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "remove_item", "description": "Manoj wants this reminded item removed (an event "
@@ -847,7 +846,7 @@ def main():
                      agent_config["model_factory"],
                      notes=NotesProxy(brain_http(config["brain_env"])), source=source)  # fmt: skip
     print(f"Briefing ({brief.status}) for: {brief.title}")
-    print(f"It will say: {brief.summary} Shall I mark it as started, or snooze it?")
+    print(f"It will say: {brief.summary} Shall I mark it as started, or remove it?")
     print(f"Context for follow-ups: {len(brief.context)} characters; Lia cited "
           f"{len(brief.sources)} notes.{' Lia step: ' + brief.failure if brief.failure else ''}")  # fmt: skip
     print("The call rings within about 15 seconds on every signed-in device.")
