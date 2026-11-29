@@ -2,6 +2,7 @@
 
 from datetime import date
 from typing import Literal
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -142,6 +143,8 @@ class ApplicationTools:
         self.database = database
 
     def read(self, agent, values):
+        if agent == "journal":
+            return self.recent_journal(str(values.get("topic") or ""))
         body = ReadQuery.model_validate(values)
         result = {}
         kinds = ["task"] if agent == "tasks" else ["event", "date_item", "availability", "block"]
@@ -228,6 +231,23 @@ class ApplicationTools:
         return {"items": jsonable_encoder(rows[: body.limit]), "truncated": len(rows) > body.limit}
 
     notes = None  # set by the application: the Brain notes client
+
+    def recent_journal(self, topic: str) -> list[str]:
+        """The last five journal lines on a topic: about or mentioning the best-matching
+        notes, or naming the topic itself (call_work.recent_lines). Read-only."""
+        from . import call_work
+
+        topic = " ".join(topic.split())[:200]
+        if self.notes is None or len(topic) < call_work.MIN_NAME:
+            return []
+        try:
+            found = self.notes.http.call("GET", "search?" + urlencode({"q": topic}))
+        except Exception:  # noqa: BLE001 -- no context, no failure: chat answers without it
+            return []
+        found = found if isinstance(found, list) else (found or {}).get("notes", [])
+        slugs = [n["slug"] for n in found
+                 if n.get("type") not in ("hub", "journal")][:3]  # fmt: skip
+        return call_work.recent_lines(self.notes, slugs, words=[topic])
 
     def inspect(self, proposal, db=None):
         """Read current values; approvals never authorize an unknown target version."""

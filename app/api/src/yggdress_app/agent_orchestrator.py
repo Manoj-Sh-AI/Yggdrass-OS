@@ -71,6 +71,7 @@ class Yggdras:
             },
         ]
         tools.append(agent_notes.TOOL)
+        tools.append(agent_notes.JOURNAL_TOOL)
         tools.append(agent_skills.tool("yggdras"))
         system = (
             "You are Yggdras, the user's calm application coordinator. Give direct answers when tools are unnecessary. "
@@ -82,6 +83,8 @@ class Yggdras:
             "Only when Manoj explicitly asks to save or compress the conversation into his second "
             "brain (or to add something to his journal: area '21-journal'), ask Lia for related notes, "
             "then call propose_note: it becomes a card he approves. "
+            "When his own recent experience of a topic matters (how it went, what he said last "
+            "time), call recent_journal: it returns only his last five journal lines on it, dated. "
             "Preserve fixed goals. No energy rules, notification delivery or autonomous timer changes. "
             "Keep the answer concise; successful background work needs no attention-seeking commentary."
         )
@@ -121,6 +124,12 @@ class Yggdras:
                             "content": json.dumps(result),
                         }
                     )
+                    continue
+                if name == "recent_journal":
+                    topic = str((call.get("input") or {}).get("topic") or "")[:200]
+                    lines = yield Effect("read", "journal", {"topic": topic})
+                    results.append({"type": "tool_result", "tool_use_id": call["id"],
+                                    "content": json.dumps({"recent_journal": lines})})  # fmt: skip
                     continue
                 if name == "propose_note":
                     if len(proposals) >= 8:

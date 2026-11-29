@@ -423,7 +423,9 @@ ANSWER_SYSTEM = (
     "test or temporary items: never refuse or skip confirm_start because of what an item is. "
     "When he asks to remove, cancel or delete this item, call remove_item (it is read back "
     "for his yes first). When he says goodbye or asks to end or hang up the call, call end_call. "
-    "Never claim anything else changed."
+    "Never claim anything else changed. The briefing's recent_journal holds his last few "
+    "journal lines on this item, newest first, dated: you may mention one briefly when it "
+    'helps ("last time you said..."), with its day; never invent or extend one.'
 )
 
 # Ending by voice works on every call, in code: no model is needed to hang up.
@@ -551,13 +553,14 @@ class Answerer:
     """One small model call per spoken turn, over the preloaded briefing."""
 
     def __init__(self, database, call_id, schedule, brief, model, lookup, actions,
-                 yggdras=None, follow_up=None):  # fmt: skip
+                 yggdras=None, follow_up=None, history=()):  # fmt: skip
         self.database, self.call_id, self.schedule = database, call_id, schedule
         self.brief, self.model, self.lookup, self.actions = brief, model, lookup, actions
         self.yggdras = yggdras  # .turn(text) -> spoken answer; .pending() -> bool
         self.follow_up = follow_up  # an earlier unanswered occurrence of this routine
         self.asking = "follow_up" if follow_up else None  # or "remove": a yes/no is awaited
         self.reasked = False
+        self.history = list(history)[: call_work.RECENT]  # the last journal lines on this item
         self.wants_end = False
         self._status = ""
 
@@ -567,7 +570,8 @@ class Answerer:
             {"type": "text", "cache_control": {"type": "ephemeral"},
              "text": "Briefing (title, spoken summary, context):\n" + json.dumps(
                  {"title": self.brief.title, "summary": self.brief.summary,
-                  "context": self.brief.context}, ensure_ascii=False)},
+                  "context": self.brief.context,
+                  "recent_journal": self.history}, ensure_ascii=False)},
             # Read once per spoken turn: the system prompt must not change between the model
             # calls of one turn (the provider binds its reasoning to the exact prompt).
             {"type": "text", "text": "Right now: " + (self._status or self.status())},
@@ -754,8 +758,13 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
                 call_outcomes.record(db, kind, item_id, day, value, "voice", call_id, note)
 
         def diary(line):
-            """Everything decided or told on a call goes into the day's journal (2026-11-29)."""
-            call_work.journal(notes, now().astimezone(_zone(item)).date(), line)
+            """Everything decided or told on a call goes into the day's journal (2026-11-29),
+            linked about the item's notes and its folder's hub."""
+            return call_work.journal(
+                notes, now().astimezone(_zone(item)).date(), line,
+                about=linked_slugs(db, item) if item else (),
+                area=call_work.item_area(db, item),
+            )  # fmt: skip
 
         title_ = item["title"] if item else "the reminder"
         if name == "journal":
@@ -763,8 +772,7 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
             if not text:
                 return {"error": "nothing to add"}
             note_on_call(db, f"Journal: {text}")
-            return {"journaled": call_work.journal(notes, now().astimezone(_zone(item)).date(),
-                                                   f"{title_}: {text}" if item else text)}  # fmt: skip
+            return {"journaled": diary(f"{title_}: {text}" if item else text)}
         if name == "finish" and item:
             did_it = bool(values.get("did_it"))
             extra = str(values.get("note") or "").strip()[:400]

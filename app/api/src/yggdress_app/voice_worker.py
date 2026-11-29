@@ -44,6 +44,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
     missing or failed, a plain one is built from the item; end check-ins never use one."""
     from functools import partial
 
+    from . import call_work
     from .call_briefs import (
         BRIEF_MODEL,
         Answerer,
@@ -55,6 +56,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         fallback_summary,
         is_end,
         item_for,
+        linked_slugs,
     )
 
     with database.connect() as db:
@@ -76,6 +78,13 @@ def reminder_answerer(database, runtime, agent_config, call_id):
             routine_item = item_for(db, schedule)
             if routine_item:
                 follow_up = earlier(db, schedule["source_id"], occurrence(routine_item)[2])
+        # The last five journal lines on this item, read once (Manoj, 2026-11-29): "last
+        # time you said..." without the cost and drift of older journals.
+        current = item_for(db, schedule)
+        slugs = linked_slugs(db, current) if current else []
+    history = call_work.recent_lines(
+        runtime.notes, slugs, words=[current["title"]] if current else []
+    )
     # The one backup lookup goes through Lia, the single door to the notes; anything else
     # (calendar, tasks, reminders, suggestions) is handed to the full Yggdras role.
     return Answerer(
@@ -83,6 +92,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         lookup=partial(ask_lia, agent_config.get("lia"), runtime.notes, brief.title),
         yggdras=CallYggdras(runtime, call_id),
         follow_up=follow_up,
+        history=history,
         actions=partial(act, database, call_id, schedule, notes=runtime.notes),
     )  # fmt: skip
 
