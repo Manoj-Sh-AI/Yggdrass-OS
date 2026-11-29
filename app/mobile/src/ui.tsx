@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { Feather } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Modal,
@@ -12,7 +13,15 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Scenery } from "./scenery";
-import { color, heading, radius, space, text, touchMin, weight } from "./tokens";
+import {
+  color,
+  heading,
+  radius,
+  space,
+  text,
+  touchMin,
+  weight,
+} from "./tokens";
 
 /** The phone's palette, from the shared token layer (src/tokens.ts mirrors the web). */
 export const colors = {
@@ -85,6 +94,8 @@ export const styles = StyleSheet.create({
     borderRadius: radius.xl,
     paddingHorizontal: space(4),
     paddingVertical: space(2.75),
+    flexDirection: "row",
+    gap: space(2),
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
@@ -100,8 +111,11 @@ export function Button({
   disabled = false,
   primary = false,
   accessibilityLabel,
+  icon,
 }: {
   title: string;
+  /** A Feather icon before the label (Apple: icon + word, never colour alone). */
+  icon?: ComponentProps<typeof Feather>["name"];
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
@@ -124,6 +138,13 @@ export function Button({
         disabled && { opacity: 0.45 },
       ]}
     >
+      {icon && (
+        <Feather
+          name={icon}
+          size={16}
+          color={primary ? colors.ink : colors.text}
+        />
+      )}
       <Text style={[styles.buttonText, primary && { color: colors.ink }]}>
         {title}
       </Text>

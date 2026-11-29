@@ -19,11 +19,20 @@ import {
   type Entry,
   type Kinds,
 } from "./calendar-model";
-import { addDays, clock, dayKey, monthRange, shiftMonth, wallClock } from "./dates";
+import {
+  addDays,
+  clock,
+  dayKey,
+  monthRange,
+  shiftMonth,
+  wallClock,
+} from "./dates";
 import { TaskDetails, TaskEditor } from "./tasks";
 import type { Snapshot, Task, TimedItem } from "./types";
 import { Button, ErrorText, Loading, Panel, Sheet, colors, styles } from "./ui";
 import { usePlanning, useWorkspace } from "./workspace";
+import { Feather } from "@expo/vector-icons";
+import { radius, text, touchMin, weight } from "./tokens";
 
 const HOUR = 56; // timeline height of one hour
 const GUTTER = 48; // hour labels / date column
@@ -35,7 +44,9 @@ const VIEWS: { value: CalendarView; label: string }[] = [
 ];
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const weekday = (day: string) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" });
+  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
+    weekday: "short",
+  });
 const monthTitle = (day: string) =>
   new Date(`${day.slice(0, 7)}-01T12:00:00`).toLocaleDateString(undefined, {
     month: "long",
@@ -43,7 +54,11 @@ const monthTitle = (day: string) =>
   });
 const filledKind = (e: Entry) => e.kind === "event" || e.kind === "allday";
 const describe = (e: Entry) =>
-  e.kind === "task" ? "Task" : e.kind === "availability" ? "Availability" : "Event";
+  e.kind === "task"
+    ? "Task"
+    : e.kind === "availability"
+      ? "Availability"
+      : "Event";
 
 /** One item: events filled, tasks outlined with a tick-circle, availability dashed. */
 function Chip({
@@ -69,28 +84,30 @@ function Chip({
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        minHeight: 44,
+        minHeight: touchMin,
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 12,
+        borderRadius: radius.xl,
         borderWidth: 1,
         borderStyle: entry.kind === "availability" ? "dashed" : "solid",
         borderColor: filled ? colors.accent : colors.buttonBorder,
-        backgroundColor: filled ? colors.accent : colors.buttonFill,
+        backgroundColor: filled ? colors.accent : colors.glass, // solid on any scenery
         opacity: pressed ? 0.7 : 1,
       })}
     >
       {entry.kind === "task" && (
         <Pressable
           accessibilityRole="checkbox"
-          accessibilityLabel={done ? `Reopen ${entry.title}` : `Complete ${entry.title}`}
+          accessibilityLabel={
+            done ? `Reopen ${entry.title}` : `Complete ${entry.title}`
+          }
           accessibilityState={{ checked: done }}
           hitSlop={10}
           onPress={() => onToggle(entry.item)}
           style={{
             width: 20,
             height: 20,
-            borderRadius: 10,
+            borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: colors.accent,
             alignItems: "center",
@@ -98,15 +115,15 @@ function Chip({
             backgroundColor: done ? colors.accent : "transparent",
           }}
         >
-          {done && <Text style={{ color: colors.ink, fontSize: 12 }}>✓</Text>}
+          {done && <Feather name="check" size={12} color={colors.ink} />}
         </Pressable>
       )}
       <View style={{ flex: 1 }}>
         <Text
           numberOfLines={1}
           style={{
-            fontSize: 14,
-            fontWeight: "500",
+            fontSize: text.sm.fontSize,
+            fontWeight: weight.medium,
             color: filled ? colors.ink : done ? colors.faint : colors.text,
             textDecorationLine: done ? "line-through" : "none",
           }}
@@ -114,7 +131,12 @@ function Chip({
           {entry.title}
         </Text>
         {timed && (
-          <Text style={{ fontSize: 12, color: filled ? colors.ink : colors.muted }}>
+          <Text
+            style={{
+              fontSize: text.xs.fontSize,
+              color: filled ? colors.ink : colors.muted,
+            }}
+          >
             {clock((entry.item as TimedItem).starts_at, timezone)} –{" "}
             {clock((entry.item as TimedItem).ends_at, timezone)}
           </Text>
@@ -124,7 +146,15 @@ function Chip({
   );
 }
 
-function DayBadge({ day, today, onPress }: { day: string; today: string; onPress?: () => void }) {
+function DayBadge({
+  day,
+  today,
+  onPress,
+}: {
+  day: string;
+  today: string;
+  onPress?: () => void;
+}) {
   const isToday = day === today;
   return (
     <Pressable
@@ -133,20 +163,30 @@ function DayBadge({ day, today, onPress }: { day: string; today: string; onPress
       onPress={onPress}
       style={{ alignItems: "center", width: GUTTER, gap: 2 }}
     >
-      <Text style={{ fontSize: 12, color: isToday ? colors.accent : colors.muted }}>
+      <Text
+        style={{
+          fontSize: text.xs.fontSize,
+          color: isToday ? colors.accent : colors.muted,
+        }}
+      >
         {weekday(day)}
       </Text>
       <View
         style={{
           width: 36,
           height: 36,
-          borderRadius: 18,
+          borderRadius: radius.full,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: isToday ? colors.accent : "transparent",
         }}
       >
-        <Text style={{ fontSize: 16, color: isToday ? colors.ink : colors.text }}>
+        <Text
+          style={{
+            fontSize: text.base.fontSize,
+            color: isToday ? colors.ink : colors.text,
+          }}
+        >
           {Number(day.slice(8))}
         </Text>
       </View>
@@ -178,7 +218,10 @@ function MonthGrid({
     <View>
       <View style={{ flexDirection: "row" }}>
         {WEEKDAYS.map((name, i) => (
-          <Text key={i} style={[styles.label, { width: "14.285%", textAlign: "center" }]}>
+          <Text
+            key={i}
+            style={[styles.label, { width: "14.285%", textAlign: "center" }]}
+          >
             {name}
           </Text>
         ))}
@@ -204,14 +247,17 @@ function MonthGrid({
                 borderTopWidth: full ? 1 : 0,
                 borderTopColor: colors.line,
                 borderRadius: full ? 0 : 12,
-                backgroundColor: !full && day === selected ? colors.glassStrong : "transparent",
+                backgroundColor:
+                  !full && day === selected
+                    ? colors.glassStrong
+                    : "transparent",
               }}
             >
               <View
                 style={{
                   width: 28,
                   height: 28,
-                  borderRadius: 14,
+                  borderRadius: radius.xl,
                   alignItems: "center",
                   justifyContent: "center",
                   backgroundColor: isToday ? colors.accent : "transparent",
@@ -219,8 +265,12 @@ function MonthGrid({
               >
                 <Text
                   style={{
-                    fontSize: 14,
-                    color: isToday ? colors.ink : day.startsWith(month) ? colors.text : colors.faint,
+                    fontSize: text.sm.fontSize,
+                    color: isToday
+                      ? colors.ink
+                      : day.startsWith(month)
+                        ? colors.text
+                        : colors.faint,
                   }}
                 >
                   {Number(day.slice(8))}
@@ -233,13 +283,16 @@ function MonthGrid({
                       numberOfLines={1}
                       style={{
                         alignSelf: "stretch",
-                        fontSize: 12,
+                        fontSize: text.xs.fontSize,
                         paddingHorizontal: 2,
-                        borderRadius: 2,
+                        borderRadius: radius.xs,
                         overflow: "hidden",
                         color: filledKind(e) ? colors.ink : colors.text,
-                        backgroundColor: filledKind(e) ? colors.accent : "transparent",
-                        textDecorationLine: e.kind === "task" && e.done ? "line-through" : "none",
+                        backgroundColor: filledKind(e)
+                          ? colors.accent
+                          : "transparent",
+                        textDecorationLine:
+                          e.kind === "task" && e.done ? "line-through" : "none",
                       }}
                     >
                       {e.kind === "task" ? "○ " : ""}
@@ -248,11 +301,20 @@ function MonthGrid({
                   ))
                 : !!entries.length && (
                     <View
-                      style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accent }}
+                      style={{
+                        width: 4,
+                        height: 4,
+                        borderRadius: radius.full,
+                        backgroundColor: colors.accent,
+                      }}
                     />
                   )}
               {full && entries.length > 3 && (
-                <Text style={{ fontSize: 12, color: colors.muted }}>+{entries.length - 3}</Text>
+                <Text
+                  style={{ fontSize: text.xs.fontSize, color: colors.muted }}
+                >
+                  +{entries.length - 3}
+                </Text>
               )}
             </Pressable>
           );
@@ -291,14 +353,22 @@ function Timeline({
     return () => clearInterval(timer);
   }, []);
   useEffect(() => {
-    const [h] = wallClock(new Date().toISOString(), timezone).split(":").map(Number);
+    const [h] = wallClock(new Date().toISOString(), timezone)
+      .split(":")
+      .map(Number);
     const timer = setTimeout(
-      () => scroller.current?.scrollTo({ y: Math.max(0, (h - 1) * HOUR), animated: false }),
+      () =>
+        scroller.current?.scrollTo({
+          y: Math.max(0, (h - 1) * HOUR),
+          animated: false,
+        }),
       0,
     );
     return () => clearTimeout(timer);
   }, [timezone]);
-  const [nh, nm] = wallClock(now.toISOString(), timezone).split(":").map(Number);
+  const [nh, nm] = wallClock(now.toISOString(), timezone)
+    .split(":")
+    .map(Number);
   const nowMinutes = nh * 60 + nm;
   const perDay = days.map((day) => {
     const entries = entriesOn(snapshot, day, timezone, kinds);
@@ -308,7 +378,10 @@ function Timeline({
       timed: lanes(
         entries
           .filter((e) => e.kind === "event" || e.kind === "availability")
-          .map((e) => ({ entry: e, ...span(e.item as TimedItem, day, timezone) })),
+          .map((e) => ({
+            entry: e,
+            ...span(e.item as TimedItem, day, timezone),
+          })),
       ),
     };
   });
@@ -335,13 +408,23 @@ function Timeline({
           {perDay.map(({ day, strip }) => (
             <View key={day} style={{ flex: 1, gap: 4, paddingHorizontal: 2 }}>
               {strip.map((e) => (
-                <Chip key={e.id} entry={e} timezone={timezone} onOpen={onOpen} onToggle={onToggle} />
+                <Chip
+                  key={e.id}
+                  entry={e}
+                  timezone={timezone}
+                  onOpen={onOpen}
+                  onToggle={onToggle}
+                />
               ))}
             </View>
           ))}
         </View>
       )}
-      <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 96 }}>
+      <ScrollView
+        ref={scroller}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: 96 }}
+      >
         <View style={{ flexDirection: "row", height: 24 * HOUR }}>
           <View style={{ width: GUTTER }}>
             {Array.from({ length: 24 }, (_, h) => (
@@ -351,7 +434,7 @@ function Timeline({
                   position: "absolute",
                   top: h * HOUR - 8,
                   right: 8,
-                  fontSize: 12,
+                  fontSize: text.xs.fontSize,
                   color: colors.muted,
                 }}
               >
@@ -360,14 +443,25 @@ function Timeline({
             ))}
           </View>
           {perDay.map(({ day, timed }) => (
-            <View key={day} style={{ flex: 1, borderLeftWidth: 1, borderLeftColor: colors.line }}>
+            <View
+              key={day}
+              style={{
+                flex: 1,
+                borderLeftWidth: 1,
+                borderLeftColor: colors.line,
+              }}
+            >
               {Array.from({ length: 24 }, (_, h) => (
                 <Pressable
                   key={h}
                   accessibilityRole="button"
                   accessibilityLabel={`New event ${day} ${String(h).padStart(2, "0")}:00`}
                   onPress={() => onCreateAt(day)}
-                  style={{ height: HOUR, borderTopWidth: 1, borderTopColor: colors.line }}
+                  style={{
+                    height: HOUR,
+                    borderTopWidth: 1,
+                    borderTopColor: colors.line,
+                  }}
                 />
               ))}
               {timed.map((t) => {
@@ -387,7 +481,7 @@ function Timeline({
                       width: `${100 / t.lanes}%`,
                       paddingHorizontal: 6,
                       paddingVertical: 2,
-                      borderRadius: 12,
+                      borderRadius: radius.xl,
                       borderWidth: 1,
                       borderStyle: filled ? "solid" : "dashed",
                       borderColor: filled ? colors.accent : colors.buttonBorder,
@@ -397,11 +491,21 @@ function Timeline({
                   >
                     <Text
                       numberOfLines={2}
-                      style={{ fontSize: 12, fontWeight: "600", color: filled ? colors.ink : colors.text }}
+                      style={{
+                        fontSize: text.xs.fontSize,
+                        fontWeight: weight.semibold,
+                        color: filled ? colors.ink : colors.text,
+                      }}
                     >
                       {t.entry.title}
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 12, color: filled ? colors.ink : colors.muted }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontSize: text.xs.fontSize,
+                        color: filled ? colors.ink : colors.muted,
+                      }}
+                    >
                       {clock(item.starts_at, timezone)}
                     </Text>
                   </Pressable>
@@ -427,7 +531,7 @@ function Timeline({
                       top: -4,
                       width: 10,
                       height: 10,
-                      borderRadius: 5,
+                      borderRadius: radius.full,
                       backgroundColor: colors.error,
                     }}
                   />
@@ -463,14 +567,22 @@ function ScheduleList({
 }) {
   const days = schedule(snapshot, from, timezone, kinds);
   return (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 12, paddingBottom: 96 }}>
+    <ScrollView
+      style={{ flex: 1 }}
+      contentContainerStyle={{ gap: 12, paddingBottom: 96 }}
+    >
       {!days.length && (
-        <Text style={styles.subtitle}>Nothing scheduled in the next few weeks.</Text>
+        <Text style={styles.subtitle}>
+          Nothing scheduled in the next few weeks.
+        </Text>
       )}
       {days.map(({ day, entries }, i) => (
         <View key={day} style={{ gap: 8 }}>
           {(i === 0 || days[i - 1].day.slice(0, 7) !== day.slice(0, 7)) && (
-            <Text accessibilityRole="header" style={[styles.text, { fontWeight: "600" }]}>
+            <Text
+              accessibilityRole="header"
+              style={[styles.text, { fontWeight: weight.semibold }]}
+            >
               {monthTitle(day)}
             </Text>
           )}
@@ -478,7 +590,13 @@ function ScheduleList({
             <DayBadge day={day} today={today} onPress={() => onPickDay(day)} />
             <View style={{ flex: 1, gap: 6 }}>
               {entries.map((e) => (
-                <Chip key={e.id} entry={e} timezone={timezone} onOpen={onOpen} onToggle={onToggle} />
+                <Chip
+                  key={e.id}
+                  entry={e}
+                  timezone={timezone}
+                  onOpen={onOpen}
+                  onToggle={onToggle}
+                />
               ))}
             </View>
           </View>
@@ -505,7 +623,8 @@ export function Calendar({ active }: { active: boolean }) {
   const shown = visibleDays(view, selected);
   const month = selected.slice(0, 7);
   // A 3-day view or the schedule can run into the next month: load that month too.
-  const last = view === "schedule" ? addDays(selected, 44) : shown[shown.length - 1];
+  const last =
+    view === "schedule" ? addDays(selected, 44) : shown[shown.length - 1];
   const first = usePlanning(month, active);
   const second = usePlanning(last.slice(0, 7), active);
   const snapshot = merge(first.snapshot, second.snapshot);
@@ -518,13 +637,19 @@ export function Calendar({ active }: { active: boolean }) {
   };
   const onOpen = (entry: Entry) => {
     if (entry.kind === "task") setTask(entry.item);
-    else if (entry.kind === "allday") setEditor({ type: "date", item: entry.item });
+    else if (entry.kind === "allday")
+      setEditor({ type: "date", item: entry.item });
     else setEditor({ type: entry.kind, item: entry.item });
   };
   const onToggle = async (t: Task) => {
     setError("");
     try {
-      await api.plan("task.execute", { action: t.done ? "reopen" : "complete" }, t.id, t.version);
+      await api.plan(
+        "task.execute",
+        { action: t.done ? "reopen" : "complete" },
+        t.id,
+        t.version,
+      );
       changed();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update the task.");
@@ -543,21 +668,42 @@ export function Calendar({ active }: { active: boolean }) {
             accessibilityRole="button"
             accessibilityLabel="Calendar views and filters"
             onPress={() => setDrawer(true)}
-            style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+            style={{
+              width: 44,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
           >
-            <Text style={{ fontSize: 20, color: colors.text }}>☰</Text>
+            <Feather name="menu" size={22} color={colors.text} />
           </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${monthTitle(selected)}, choose a date`}
             accessibilityState={{ expanded: mini }}
             onPress={() => setMini(!mini)}
-            style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1, minHeight: 44 }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              flex: 1,
+              minHeight: touchMin,
+            }}
           >
-            <Text accessibilityRole="header" numberOfLines={1} style={styles.title}>
-              {new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long" })}
+            <Text
+              accessibilityRole="header"
+              numberOfLines={1}
+              style={styles.title}
+            >
+              {new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, {
+                month: "long",
+              })}
             </Text>
-            <Text style={{ fontSize: 14, color: colors.muted }}>{mini ? "▴" : "▾"}</Text>
+            <Feather
+              name={mini ? "chevron-up" : "chevron-down"}
+              size={16}
+              color={colors.muted}
+            />
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -569,14 +715,20 @@ export function Calendar({ active }: { active: boolean }) {
             style={{
               width: 44,
               height: 44,
-              borderRadius: 12,
+              borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.buttonBorder,
               alignItems: "center",
               justifyContent: "center",
             }}
           >
-            <Text style={{ fontSize: 14, fontWeight: "600", color: colors.text }}>
+            <Text
+              style={{
+                fontSize: text.sm.fontSize,
+                fontWeight: weight.semibold,
+                color: colors.text,
+              }}
+            >
               {Number(today.slice(8))}
             </Text>
           </Pressable>
@@ -623,7 +775,11 @@ export function Calendar({ active }: { active: boolean }) {
         {(first.loading || second.loading) && !snapshot && <Loading />}
       </View>
       <View
-        style={{ flex: 1, paddingHorizontal: view === "month" ? 8 : 16, paddingTop: 8 }}
+        style={{
+          flex: 1,
+          paddingHorizontal: view === "month" ? 8 : 16,
+          paddingTop: 8,
+        }}
         onTouchStart={(e) => {
           swipe.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
         }}
@@ -633,7 +789,8 @@ export function Calendar({ active }: { active: boolean }) {
           if (!start || view === "schedule") return;
           const dx = e.nativeEvent.pageX - start.x;
           const dy = e.nativeEvent.pageY - start.y;
-          if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) move(dx < 0 ? 1 : -1);
+          if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy))
+            move(dx < 0 ? 1 : -1);
         }}
       >
         {view === "schedule" && (
@@ -684,7 +841,13 @@ export function Calendar({ active }: { active: boolean }) {
       </View>
       {create && (
         <View
-          style={{ position: "absolute", right: 16, bottom: 88, alignItems: "flex-end", gap: 8 }}
+          style={{
+            position: "absolute",
+            right: 16,
+            bottom: 88,
+            alignItems: "flex-end",
+            gap: 8,
+          }}
         >
           {(
             [
@@ -707,10 +870,10 @@ export function Calendar({ active }: { active: boolean }) {
                 act();
               }}
               style={{
-                minHeight: 44,
+                minHeight: touchMin,
                 justifyContent: "center",
                 paddingHorizontal: 15,
-                borderRadius: 12,
+                borderRadius: radius.xl,
                 borderWidth: 1,
                 borderColor: colors.glassBorder,
                 backgroundColor: colors.glassStrong,
@@ -731,14 +894,14 @@ export function Calendar({ active }: { active: boolean }) {
           bottom: 16,
           width: 56,
           height: 56,
-          borderRadius: 18,
+          borderRadius: radius.full,
           alignItems: "center",
           justifyContent: "center",
           backgroundColor: colors.accent,
           opacity: pressed ? 0.8 : 1,
         })}
       >
-        <Text style={{ fontSize: 29, color: colors.ink }}>{create ? "×" : "+"}</Text>
+        <Feather name={create ? "x" : "plus"} size={26} color={colors.ink} />
       </Pressable>
       <Sheet visible={drawer} title="Calendar" onClose={() => setDrawer(false)}>
         <Text style={styles.label}>View</Text>
@@ -753,9 +916,16 @@ export function Calendar({ active }: { active: boolean }) {
                 setView(v.value);
                 setDrawer(false);
               }}
-              style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 }}
+              style={{
+                minHeight: touchMin,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+              }}
             >
-              <Text style={{ width: 20, color: colors.accent }}>{view === v.value ? "●" : "○"}</Text>
+              <Text style={{ width: 20, color: colors.accent }}>
+                {view === v.value ? "●" : "○"}
+              </Text>
               <Text style={styles.text}>{v.label}</Text>
             </Pressable>
           ))}
@@ -775,9 +945,16 @@ export function Calendar({ active }: { active: boolean }) {
               accessibilityLabel={label}
               accessibilityState={{ checked: kinds[key] }}
               onPress={() => setKinds({ ...kinds, [key]: !kinds[key] })}
-              style={{ minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 }}
+              style={{
+                minHeight: touchMin,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+              }}
             >
-              <Text style={{ width: 20, color: colors.accent }}>{kinds[key] ? "☑" : "☐"}</Text>
+              <Text style={{ width: 20, color: colors.accent }}>
+                {kinds[key] ? "☑" : "☐"}
+              </Text>
               <Text style={styles.text}>{label}</Text>
             </Pressable>
           ))}

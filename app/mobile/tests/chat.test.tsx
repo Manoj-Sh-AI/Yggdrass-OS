@@ -83,7 +83,7 @@ test("an unavailable agent saves a message without queueing it for later process
   await openChat();
   (api.chat as jest.Mock).mockResolvedValue({});
   fireEvent.changeText(screen.getByLabelText("Message"), "My invented draft");
-  fireEvent.press(screen.getByText("Save message"));
+  fireEvent.press(screen.getByLabelText("Save message"));
   await waitFor(() =>
     expect(api.chat).toHaveBeenCalledWith(
       "message.send",
@@ -99,7 +99,7 @@ test("failed message submission preserves the complete editable draft", async ()
     screen.getByLabelText("Message"),
     "Do not lose this invented message",
   );
-  fireEvent.press(screen.getByText("Save message"));
+  fireEvent.press(screen.getByLabelText("Save message"));
   await waitFor(() => expect(screen.getByText("Connection lost")).toBeTruthy());
   expect(
     screen.getByDisplayValue("Do not lose this invented message"),
