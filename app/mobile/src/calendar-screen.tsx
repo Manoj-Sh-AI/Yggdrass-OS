@@ -26,6 +26,7 @@ import {
   monthRange,
   shiftMonth,
   wallClock,
+  formatDate,
 } from "./dates";
 import { TaskDetails, TaskEditor } from "./tasks";
 import type { Snapshot, Task, TimedItem } from "./types";
@@ -63,11 +64,11 @@ const VIEWS: { value: CalendarView; label: string }[] = [
 ];
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
 const weekday = (day: string) =>
-  new Date(`${day}T12:00:00`).toLocaleDateString(undefined, {
+  formatDate(new Date(`${day}T12:00:00`), undefined, {
     weekday: "short",
   });
 const monthTitle = (day: string) =>
-  new Date(`${day.slice(0, 7)}-01T12:00:00`).toLocaleDateString(undefined, {
+  formatDate(new Date(`${day.slice(0, 7)}-01T12:00:00`), undefined, {
     month: "long",
     year: "numeric",
   });
@@ -747,12 +748,9 @@ export function Calendar({ active }: { active: boolean }) {
                 numberOfLines={1}
                 style={styles.title}
               >
-                {new Date(`${month}-01T12:00:00`).toLocaleDateString(
-                  undefined,
-                  {
-                    month: "long",
-                  },
-                )}
+                {formatDate(new Date(`${month}-01T12:00:00`), undefined, {
+                  month: "long",
+                })}
               </Text>
               <Feather
                 name={mini ? "chevron-up" : "chevron-down"}

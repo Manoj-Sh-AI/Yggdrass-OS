@@ -1,6 +1,33 @@
+/**
+ * Intl formatters are slow to create on Android's Hermes (~4 ms each, measured on Manoj's
+ * phone 2026-11-29) and a list render made hundreds, freezing every tab for ~3 s.
+ * Create each one once and reuse it.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+export function formatter(
+  locale?: string,
+  options: Intl.DateTimeFormatOptions = {},
+): Intl.DateTimeFormat {
+  const key = `${locale ?? ""}|${JSON.stringify(options)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat(locale, options);
+    formatters.set(key, f);
+  }
+  return f;
+}
+/** date.toLocaleDateString(locale, options), with a reused formatter. */
+export function formatDate(
+  date: Date,
+  locale?: string,
+  options: Intl.DateTimeFormatOptions = {},
+) {
+  return formatter(locale, options).format(date);
+}
+
 export function dayKey(date = new Date(), timezone?: string) {
   if (timezone) {
-    const parts = new Intl.DateTimeFormat("en-CA", {
+    const parts = formatter("en-CA", {
       timeZone: timezone,
       year: "numeric",
       month: "2-digit",
@@ -35,7 +62,7 @@ export function shiftMonth(month: string, offset: number) {
 }
 export function clock(instant: string, timezone: string) {
   // 24-hour everywhere ("09:30"), as the calls say it (design pass 2, 2026-11-29).
-  return new Date(instant).toLocaleTimeString("en-GB", {
+  return formatDate(new Date(instant), "en-GB", {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
@@ -70,7 +97,7 @@ export function zonedInstant(day: string, time: string, timezone: string) {
     throw new Error("Enter a date as YYYY-MM-DD and time as HH:mm.");
   const target = `${day}T${time}`;
   const format = (value: number) => {
-    const parts = new Intl.DateTimeFormat("en-GB", {
+    const parts = formatter("en-GB", {
       timeZone: timezone,
       year: "numeric",
       month: "2-digit",
@@ -105,7 +132,7 @@ export function zonedInstant(day: string, time: string, timezone: string) {
   return new Date(candidate).toISOString();
 }
 export function wallClock(instant: string, timezone: string) {
-  return new Intl.DateTimeFormat("en-GB", {
+  return formatter("en-GB", {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",

@@ -2,7 +2,7 @@ import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, type Review } from "./api";
-import { clock } from "./dates";
+import { clock, formatDate } from "./dates";
 import { color, radius, space, text, touchMin, weight } from "./tokens";
 import { useWorkspace } from "./workspace";
 
@@ -46,7 +46,7 @@ export function describe(review: Review, timezone: string) {
   const start = (data.start || current.starts_at) as string | undefined;
   const due = (data.due_date || current.due_date) as string | undefined;
   const detail = start
-    ? `${new Date(start).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: timezone })}, ${clock(start, timezone)}`
+    ? `${formatDate(new Date(start), "en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: timezone })}, ${clock(start, timezone)}`
     : due
       ? `due ${due}`
       : "";
