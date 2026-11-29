@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { backendTimeout } from "@/lib/backend-timeout";
 export const dynamic = "force-dynamic";
 const allowed =
   /^(auth\/(login|logout|session)|application\/(tasks(\/[a-zA-Z0-9-]+)?|routine(\/actions)?|planning(\/commands)?)|notes\/(search|create|undo|folders(\/[0-9]{2}-[a-z0-9-]+\/(delete|delete-preview))?|items\/[a-zA-Z0-9_-]+(\/(preview|delete|delete-preview))?|previews\/[a-zA-Z0-9_-]+\/(confirm|cancel))|brain\/(tree|notes(\/[a-zA-Z0-9_-]+(\/delete-(preview|confirm))?)?))$/;
@@ -119,15 +120,7 @@ async function proxy(
         redirect: "error",
         signal: streaming
           ? request.signal // open for as long as the page listens
-          : AbortSignal.timeout(
-              path.startsWith("notes/") || path.startsWith("yggdras/cards/")
-                ? 60000
-                : slow
-                  ? 45000
-                  : path === "application/agents/reviews/resolve"
-                    ? 30000
-                    : 12000,
-            ),
+          : AbortSignal.timeout(backendTimeout(path, slow)),
         headers: {
           "Content-Type": upload
             ? "application/octet-stream"
