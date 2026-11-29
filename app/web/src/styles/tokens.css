@@ -112,6 +112,7 @@
   --border-width: 0.5px; /* the only width token [cited] */
   --row-h: 28px; /* [derived] 14px x 1.4 + 2 x 4px; Notion's 28px indicative only */
   --touch-min: 48px; /* [cited] Android 48dp touch target; Manoj, 2026-11-29 (decision one-design-system) */
+  --stroke: 1.5px; /* [cited] checkbox and progress-ring line; Manoj, 2026-11-29 (design pass 2) */
 }
 
 /* --------------------------------------------------- Tailwind theme (inline) */

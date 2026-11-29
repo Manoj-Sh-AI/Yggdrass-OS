@@ -69,3 +69,6 @@ export const duration = {
 
 /** Smallest touch target (tokens.css --touch-min; Manoj, 2026-11-29: Android's 48dp). */
 export const touchMin = 48;
+
+/** Line width for checkboxes and progress rings (tokens.css --stroke; Manoj, 2026-11-29). */
+export const stroke = 1.5;

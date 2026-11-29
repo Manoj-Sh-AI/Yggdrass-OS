@@ -21,7 +21,8 @@ import { Embedded } from "./src/embedded";
 import { Scenery } from "./src/scenery";
 import { Settings } from "./src/settings";
 import { routinePush } from "./src/routine-push";
-import { Tasks, Today } from "./src/tasks";
+import { Today } from "./src/tasks";
+import { TaskList } from "./src/task-list";
 import {
   Button,
   ErrorText,
@@ -234,7 +235,7 @@ function Application() {
               {value === "today" && (
                 <Today active={tab === value} openNotes={() => open("notes")} />
               )}
-              {value === "tasks" && <Tasks active={tab === value} />}
+              {value === "tasks" && <TaskList active={tab === value} />}
               {value === "calendar" && <Calendar active={tab === value} />}
               {value === "chat" && <Chat active={tab === value} />}
               {value === "calls" && <Calls />}
