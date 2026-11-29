@@ -12,24 +12,25 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Scenery } from "./scenery";
+import { color, radius, touchMin } from "./tokens";
 
-/** Open-air tokens, kept in step with web/src/app/open-air.css. */
+/** The phone's palette, from the shared token layer (src/tokens.ts mirrors the web). */
 export const colors = {
-  bg: "#232b2d",
-  glass: "rgba(32, 34, 35, 0.84)",
-  glassStrong: "#293334",
-  glassBorder: "rgba(238, 242, 229, 0.22)",
-  line: "rgba(230, 238, 226, 0.12)",
-  control: "#263132",
-  controlBorder: "rgba(194, 207, 195, 0.3)",
-  buttonFill: "rgba(255, 255, 255, 0.03)",
-  buttonBorder: "rgba(200, 211, 198, 0.35)",
-  text: "#f6f5ed",
-  muted: "#cbd2cc",
-  faint: "#bec8c0",
-  accent: "#dce2cf",
-  ink: "#29342c",
-  error: "#ffb4ae",
+  bg: color.bg,
+  glass: color.glass,
+  glassStrong: color.surfaceLow,
+  glassBorder: color.glassBorder,
+  line: color.hairline,
+  control: color.control,
+  controlBorder: color.controlBorder,
+  buttonFill: color.buttonFill,
+  buttonBorder: color.buttonBorder,
+  text: color.text,
+  muted: color.muted,
+  faint: color.faint,
+  accent: color.accent,
+  ink: color.accentInk,
+  error: color.danger,
 };
 const headingShadow = {
   textShadowColor: "rgba(20, 41, 44, 0.6)",
@@ -77,12 +78,12 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.control,
     borderWidth: 1,
     borderColor: colors.controlBorder,
-    borderRadius: 12,
+    borderRadius: radius.xl,
     paddingHorizontal: 14,
     paddingVertical: 11,
     color: colors.text,
     fontSize: 15,
-    minHeight: 46,
+    minHeight: touchMin,
   },
   row: {
     flexDirection: "row",
@@ -91,8 +92,8 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   button: {
-    minHeight: 44,
-    borderRadius: 12,
+    minHeight: touchMin,
+    borderRadius: radius.xl,
     paddingHorizontal: 15,
     paddingVertical: 11,
     alignItems: "center",
@@ -128,7 +129,7 @@ export function Button({
         styles.button,
         primary && {
           backgroundColor: colors.accent,
-          borderColor: "#ecf0df",
+          borderColor: color.accentEdge,
         },
         pressed && !disabled && { transform: [{ scale: 0.98 }], opacity: 0.85 },
         disabled && { opacity: 0.45 },

@@ -4,6 +4,7 @@ import { AppState, Linking, Switch, Text, View } from "react-native";
 import {
   callApi,
   callCommand,
+  isStartCall,
   type Call,
   type CallPreferences,
   type CallSnapshot,
@@ -38,6 +39,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
+  // Start / Remove from the call screen (2026-11-29): what the tap did, and a two-tap
+  // guard on Remove (it deletes the event and has no undo).
+  const [outcome, setOutcome] = useState<{ id: string; text: string } | null>(null);
+  const [removeArmed, setRemoveArmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (!removeArmed) return;
+    const timer = setTimeout(() => setRemoveArmed(null), 4000);
+    return () => clearTimeout(timer);
+  }, [removeArmed]);
   const transport = useRef(new VoiceTransport());
   const live = useRef(true);
   // When the open call was answered, for the call screen's timer.
@@ -251,7 +261,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       </Sheet>
       <CallScreen
         visible={!!ringing}
-        heading="INCOMING CALL"
+        heading="Incoming call"
         reason={
           ringing?.simulated
             ? "Silent simulation · no live voice"
@@ -262,8 +272,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
         controls={[
           {
             label: "Decline",
-            glyph: "✕",
-            tone: "end",
+            icon: "phone-off",
+            tone: "plain",
             onPress: () =>
               void callCommand(`/${ringing!.id}/decline`)
                 .then(() => ringer.stop(ringing!.id))
@@ -271,8 +281,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: "Answer",
-            glyph: "✓",
-            tone: "answer",
+            icon: "phone",
+            tone: "accept",
             disabled: busy,
             onPress: () => void join(`/${ringing!.id}/answer`),
           },
@@ -280,7 +290,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       />
       <CallScreen
         visible={!ringing && !!active && active.state === "answered"}
-        heading="CALL"
+        heading="On call"
         reason={active?.reason || "Yggdras"}
         status={
           state === "simulated"
@@ -289,10 +299,50 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
         since={answeredAt.current ?? undefined}
         error={error}
+        outcome={active && outcome?.id === active.id ? outcome.text : undefined}
+        actions={
+          active && isStartCall(active.reason)
+            ? [
+                {
+                  label: "Start",
+                  icon: "play",
+                  primary: true,
+                  onPress: () =>
+                    void callCommand<ReminderResult>(`/${active.id}/reminder`, {
+                      action: "start",
+                    })
+                      .then((r) =>
+                        setOutcome({
+                          id: active.id,
+                          text: r.started === false ? "Noted" : "Started",
+                        }),
+                      )
+                      .catch((e) => setError(e.message)),
+                },
+                {
+                  label: removeArmed === active.id ? "Tap again to remove" : "Remove",
+                  icon: "trash-2",
+                  onPress: () => {
+                    if (removeArmed !== active.id) return setRemoveArmed(active.id);
+                    setRemoveArmed(null);
+                    void callCommand<ReminderResult>(`/${active.id}/reminder`, {
+                      action: "remove",
+                    })
+                      .then((r) =>
+                        r.removed === false
+                          ? setError(r.note || "It could not be removed.")
+                          : setOutcome({ id: active.id, text: "Removed" }),
+                      )
+                      .catch((e) => setError(e.message));
+                  },
+                },
+              ]
+            : []
+        }
         controls={[
           {
             label: muted ? "Unmute" : "Mute",
-            glyph: "⦸",
+            icon: muted ? "mic-off" : "mic",
             active: muted,
             disabled: state === "simulated",
             onPress: () =>
@@ -303,7 +353,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: speaker ? "Speaker" : "Earpiece",
-            glyph: ")))",
+            icon: speaker ? "volume-2" : "phone",
             active: speaker,
             disabled: state === "simulated",
             onPress: () =>
@@ -314,7 +364,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: "End",
-            glyph: "✕",
+            icon: "phone-off",
             tone: "end",
             onPress: () => void end(),
           },
@@ -553,3 +603,5 @@ export function SessionNotice({
     </Text>
   );
 }
+
+type ReminderResult = { started?: boolean; removed?: boolean; note?: string };

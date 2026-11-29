@@ -469,7 +469,7 @@ def test_a_reminder_that_could_not_ring_in_time_shows_as_a_missed_call(calls):  
         missed = db.execute("SELECT reason,state FROM app.calls WHERE state='missed'").fetchall()
         left = db.execute("SELECT count(*) AS n FROM app.call_schedules WHERE state='pending' "
                           "AND kind='event_start'").fetchone()["n"]  # fmt: skip
-    assert [m["reason"] for m in missed] == ["Missed Reminder · Invented dentist"]
+    assert [m["reason"] for m in missed] == ["Missed call · Invented dentist · starts 12:05"]
     assert left == 0  # nothing rings late, and a removed event is not reported
 
 
@@ -575,3 +575,32 @@ def test_a_briefing_never_greets_twice_or_names_the_day():
     item = {"starts_at": datetime(2026, 11, 29, 8, 30, tzinfo=UTC), "timezone": "Europe/Berlin"}
     assert _when(item) == "09:30"
     assert "never greet him" in BRIEF_SYSTEM and "At most 2 short spoken sentences" in BRIEF_SYSTEM
+
+
+def test_start_and_remove_buttons_on_the_call_do_what_the_voice_does(calls):  # noqa: F811
+    """Manoj, 2026-11-29: the call screen has Start and Remove buttons. A tap takes the same
+    action as saying it, once per tap (a repeated key replays the first answer)."""
+    client, service, clock = calls
+    event(client, clock, 5, title="Invented swim")
+    service.tick()
+    with service.database.connect() as db:
+        schedule = db.execute(
+            "SELECT * FROM app.call_schedules WHERE kind='event_start'").fetchone()  # fmt: skip
+    assert schedule["call_id"], "the reminder rang a call"
+    path = f"/v1/calls/{schedule['call_id']}/reminder"
+    key = str(uuid4())
+    started = client.post(path, json={"key": key, "action": "start"})
+    assert started.status_code == 200, started.text
+    assert started.json()["confirmed"] is True
+    assert client.post(path, json={"key": key, "action": "start"}).json() == started.json()
+    removed = client.post(path, json={"key": str(uuid4()), "action": "remove"})
+    assert removed.status_code == 200 and removed.json()["removed"] is True
+    with service.database.connect() as db:
+        assert db.execute(
+            "SELECT cancelled FROM app.calendar_events WHERE title='Invented swim'"
+        ).fetchone()["cancelled"]
+    assert client.post(path, json={"key": str(uuid4()), "action": "snooze"}).status_code == 422
+    other = client.post(
+        f"/v1/calls/{uuid4()}/reminder", json={"key": str(uuid4()), "action": "start"}
+    )
+    assert other.status_code == 404
