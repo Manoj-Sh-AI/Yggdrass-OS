@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Switch, Text, View } from "react-native";
 import { api } from "./api";
 import { dayKey } from "./dates";
-import { Button, ErrorText, Field, Panel, Sheet, styles } from "./ui";
+import { Button, ErrorText, Field, Panel, Sheet, colors, styles } from "./ui";
 import { useWorkspace } from "./workspace";
 import type { Snapshot } from "./types";
 
@@ -244,6 +244,8 @@ export function RoutineEditor({
         <Text style={styles.text}>Active</Text>
         <Switch
           accessibilityLabel="Routine active"
+          trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+          thumbColor={colors.text}
           value={active}
           onValueChange={setActive}
         />
@@ -252,6 +254,8 @@ export function RoutineEditor({
         <Text style={styles.text}>Essential</Text>
         <Switch
           accessibilityLabel="Routine essential"
+          trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+          thumbColor={colors.text}
           value={essential}
           onValueChange={setEssential}
         />

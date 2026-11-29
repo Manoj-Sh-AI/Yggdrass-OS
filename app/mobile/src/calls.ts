@@ -9,7 +9,11 @@ async function rememberToken(value: string, explicit = false) {
   const operation = registration
     .catch(() => {})
     .then(async () => {
-      if (!explicit && await SecureStore.getItemAsync("yggdras.push.enabled") !== "true") return;
+      if (
+        !explicit &&
+        (await SecureStore.getItemAsync("yggdras.push.enabled")) !== "true"
+      )
+        return;
       const previous = await SecureStore.getItemAsync("yggdras.push.device");
       const next = (await api.registerDevice(value)) as { id: string };
       await SecureStore.setItemAsync("yggdras.push.device", next.id);
@@ -20,6 +24,10 @@ async function rememberToken(value: string, explicit = false) {
   return operation;
 }
 export const ringer = {
+  /** Whether this phone is set to ring for calls (the switch on the Calls page). */
+  async enabled() {
+    return (await SecureStore.getItemAsync("yggdras.push.enabled")) === "true";
+  },
   async register() {
     if (Platform.OS !== "android")
       throw new Error("iPhone calling is deferred.");
@@ -82,7 +90,8 @@ export const ringer = {
           update(`yggdras://calls/${id}?action=${action}`);
       },
     );
-    if (Platform.OS === "android") NativeModules.YggdrasCalls?.ensureCallChannel();
+    if (Platform.OS === "android")
+      NativeModules.YggdrasCalls?.ensureCallChannel();
     void ringer.reconcile().catch(() => {});
     return () => {
       token.remove();
@@ -91,8 +100,13 @@ export const ringer = {
     };
   },
   async reconcile() {
-    if (await SecureStore.getItemAsync("yggdras.push.enabled") === "true" && (await Notifications.getPermissionsAsync()).granted && Constants.expoConfig?.extra?.firebaseConfigured) {
-      const value=await Notifications.getDevicePushTokenAsync();await rememberToken(String(value.data));
+    if (
+      (await SecureStore.getItemAsync("yggdras.push.enabled")) === "true" &&
+      (await Notifications.getPermissionsAsync()).granted &&
+      Constants.expoConfig?.extra?.firebaseConfigured
+    ) {
+      const value = await Notifications.getDevicePushTokenAsync();
+      await rememberToken(String(value.data));
     }
   },
   /** Ring with the phone ringtone while the app is open (skipped if a push is already ringing). */

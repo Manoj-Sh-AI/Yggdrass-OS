@@ -1,4 +1,6 @@
+import { Feather } from "@expo/vector-icons";
 import { useCallback, useEffect, useState } from "react";
+import { color, heading, radius, text, weight } from "./tokens";
 import { Image, Pressable, Text, View } from "react-native";
 import { request } from "./api";
 import { APP_LOGOS } from "./app-logos";
@@ -113,13 +115,15 @@ function Tag({ label }: { label: string }) {
       style={{
         borderWidth: 1,
         borderColor: colors.line,
-        backgroundColor: "rgba(255, 255, 255, 0.05)",
-        borderRadius: 7,
+        backgroundColor: color.selected,
+        borderRadius: radius.md,
         paddingHorizontal: 9,
         paddingVertical: 3,
       }}
     >
-      <Text style={{ color: colors.text, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: colors.text, fontSize: text.xs.fontSize }}>
+        {label}
+      </Text>
     </View>
   );
 }
@@ -130,7 +134,7 @@ function StatusDot({ status }: { status: ConnectorStatus }) {
       style={{
         width: 8,
         height: 8,
-        borderRadius: 4,
+        borderRadius: radius.xs,
         backgroundColor:
           status === "connected"
             ? colors.accent
@@ -165,11 +169,25 @@ export function Connectors({ active }: { active: boolean }) {
             label={`Find an app · ${connected} connected of ${connectors.length}`}
             value={query}
             onChangeText={setQuery}
+            placeholder="Search apps"
             autoCorrect={false}
           />
           {groups.map(({ group, items }) => (
             <View key={group} style={{ gap: 8 }}>
-              <Text style={[styles.label, { marginBottom: 0, marginLeft: 4 }]}>
+              <Text
+                accessibilityRole="header"
+                style={[
+                  styles.label,
+                  {
+                    marginBottom: 0,
+                    marginLeft: 4,
+                    color: colors.text,
+                    textShadowColor: heading.textShadowColor,
+                    textShadowOffset: heading.textShadowOffset,
+                    textShadowRadius: heading.textShadowRadius,
+                  },
+                ]}
+              >
                 {group}
               </Text>
               <Panel>
@@ -200,25 +218,49 @@ export function Connectors({ active }: { active: boolean }) {
                           <Image
                             source={APP_LOGOS[c.name]}
                             accessibilityIgnoresInvertColors
-                            style={{ width: 32, height: 32, borderRadius: 8 }}
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: radius.md,
+                            }}
                           />
                         ) : (
                           <StatusDot status={status} />
                         )}
-                        <Text style={[styles.text, { flex: 1, fontSize: 16 }]}>
+                        <Text
+                          style={[
+                            styles.text,
+                            { flex: 1, fontSize: text.base.fontSize },
+                          ]}
+                        >
                           {c.title}
                         </Text>
-                        <Text style={[styles.subtitle, { fontSize: 12 }]}>
+                        <Text
+                          style={[
+                            styles.subtitle,
+                            { fontSize: text.xs.fontSize },
+                          ]}
+                        >
                           {connectorState(c)}
                         </Text>
                       </View>
                       {c.description ? (
-                        <Text style={[styles.subtitle, { fontSize: 13 }]}>
+                        <Text
+                          style={[
+                            styles.subtitle,
+                            { fontSize: text.xs.fontSize },
+                          ]}
+                        >
                           {c.description}
                         </Text>
                       ) : null}
                       {status === "connected" && (
-                        <Text style={[styles.subtitle, { fontSize: 12 }]}>
+                        <Text
+                          style={[
+                            styles.subtitle,
+                            { fontSize: text.xs.fontSize },
+                          ]}
+                        >
                           {using.length
                             ? `Used by ${using.map(humanize).join(", ")}`
                             : "No skill uses this app yet"}
@@ -230,7 +272,7 @@ export function Connectors({ active }: { active: boolean }) {
               </Panel>
             </View>
           ))}
-          <Text style={[styles.subtitle, { fontSize: 13 }]}>
+          <Text style={[styles.subtitle, { fontSize: text.xs.fontSize }]}>
             Connect, disconnect and switch apps on the laptop, under Connectors.
           </Text>
         </>
@@ -272,14 +314,16 @@ export function Skills({ active }: { active: boolean }) {
             <Panel>
               <View style={{ flexDirection: "row", alignItems: "center" }}>
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.text, { fontSize: 17 }]}>
+                  <Text style={[styles.text, { fontSize: text.base.fontSize }]}>
                     {humanize(s.name)}
                   </Text>
-                  <Text style={[styles.subtitle, { fontSize: 12 }]}>
+                  <Text
+                    style={[styles.subtitle, { fontSize: text.xs.fontSize }]}
+                  >
                     {s.name}
                   </Text>
                 </View>
-                <Text style={{ color: colors.muted, fontSize: 20 }}>›</Text>
+                <Feather name="chevron-right" size={18} color={colors.muted} />
               </View>
               <Text style={styles.subtitle}>{s.description}</Text>
               <View style={styles.row}>
@@ -311,7 +355,13 @@ export function Skills({ active }: { active: boolean }) {
               <Text style={styles.label}>Instructions</Text>
               <Text
                 selectable
-                style={[styles.text, { fontSize: 14, lineHeight: 22 }]}
+                style={[
+                  styles.text,
+                  {
+                    fontSize: text.sm.fontSize,
+                    lineHeight: text.sm.lineHeight,
+                  },
+                ]}
               >
                 {open.instructions}
               </Text>

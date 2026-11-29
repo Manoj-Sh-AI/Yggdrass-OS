@@ -10,7 +10,16 @@ import {
   type CallSnapshot,
 } from "./call-api";
 import { VoiceTransport, type Access } from "./voice-transport";
-import { Button, ErrorText, Field, Page, Panel, Sheet, styles } from "./ui";
+import {
+  Button,
+  ErrorText,
+  Field,
+  Page,
+  Panel,
+  Sheet,
+  colors,
+  styles,
+} from "./ui";
 import { VoiceReviews } from "./voice-reviews";
 import { CallScreen } from "./call-screen";
 import {
@@ -467,6 +476,10 @@ export function Calls() {
   const [localError, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [snooze, setSnooze] = useState("5");
+  const [ringing, setRinging] = useState<boolean | null>(null);
+  useEffect(() => {
+    void ringer.enabled().then(setRinging);
+  }, []);
   useEffect(() => {
     void callApi
       .preferences()
@@ -513,25 +526,39 @@ export function Calls() {
       <Panel>
         <Text style={styles.text}>This phone</Text>
         <SessionNotice expiresAt={session()?.expires_at} />
-        <Button
-          title="Enable incoming calls"
-          disabled={!snapshot?.capabilities.push_ready}
-          onPress={() =>
-            void ringer
-              .register()
-              .then(() => setSaved("Phone registered for incoming calls."))
-              .catch((e) => setError(e.message))
-          }
-        />
-        <Button
-          title="Disable incoming calls"
-          onPress={() =>
-            void ringer
-              .disable()
-              .then(() => setSaved("Incoming calls disabled on this phone."))
-              .catch((e) => setError(e.message))
-          }
-        />
+        {/* One switch, as in iOS Settings, instead of separate Enable and Disable buttons. */}
+        <View
+          style={[
+            styles.row,
+            { justifyContent: "space-between", flexWrap: "nowrap" },
+          ]}
+        >
+          <Text style={[styles.text, { flex: 1 }]}>
+            Ring this phone for calls
+          </Text>
+          <Switch
+            accessibilityLabel="Ring this phone for calls"
+            value={ringing === true}
+            disabled={
+              ringing === null ||
+              (!ringing && !snapshot?.capabilities.push_ready)
+            }
+            trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+            thumbColor={colors.text}
+            onValueChange={(on) =>
+              void (on ? ringer.register() : ringer.disable())
+                .then(() => {
+                  setRinging(on);
+                  setSaved(
+                    on
+                      ? "This phone will ring for calls."
+                      : "This phone will not ring.",
+                  );
+                })
+                .catch((e) => setError(e.message))
+            }
+          />
+        </View>
         <Button
           title="Android call display settings"
           onPress={() => ringer.fullScreenSettings()}
@@ -561,6 +588,8 @@ export function Calls() {
               </Text>
               <Switch
                 accessibilityLabel={key}
+                trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+                thumbColor={colors.text}
                 value={preferences[key]}
                 onValueChange={(v) =>
                   setPreferences((p) => p && { ...p, [key]: v })
@@ -675,10 +704,11 @@ export function SessionNotice({
 }) {
   const at = expiresAt ? Date.parse(expiresAt) : NaN;
   if (!Number.isFinite(at)) return null;
-  const when = new Date(at).toLocaleString(undefined, {
+  const when = new Date(at).toLocaleString("en-GB", {
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
     day: "numeric",
     month: "short",
   });
