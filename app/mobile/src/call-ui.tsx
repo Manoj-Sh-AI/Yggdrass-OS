@@ -13,7 +13,12 @@ import { VoiceTransport, type Access } from "./voice-transport";
 import { Button, ErrorText, Field, Page, Panel, Sheet, styles } from "./ui";
 import { VoiceReviews } from "./voice-reviews";
 import { CallScreen } from "./call-screen";
-import { MobileError, onSessionExpired, onSessionChanged, session } from "./api";
+import {
+  MobileError,
+  onSessionExpired,
+  onSessionChanged,
+  session,
+} from "./api";
 import { ringer } from "./calls";
 
 type Context = {
@@ -41,8 +46,26 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [speaker, setSpeaker] = useState(false);
   // Start / Remove from the call screen (2026-11-29): what the tap did, and a two-tap
   // guard on Remove (it deletes the event and has no undo).
-  const [outcome, setOutcome] = useState<{ id: string; text: string } | null>(null);
+  const [outcome, setOutcome] = useState<{ id: string; text: string } | null>(
+    null,
+  );
   const [removeArmed, setRemoveArmed] = useState<string | null>(null);
+  // Development builds only: yggdras://design/call-incoming or .../call-active opens the
+  // call screen with sample data, for design review without a live call (2026-11-29).
+  const [preview, setPreview] = useState<"incoming" | "active" | null>(null);
+  const [previewOutcome, setPreviewOutcome] = useState<string | undefined>();
+  useEffect(() => {
+    if (!__DEV__) return;
+    const open = (url: string | null) => {
+      const m = url?.match(/^yggdras:\/\/design\/call-(incoming|active)$/);
+      if (m) {
+        setPreviewOutcome(undefined);
+        setPreview(m[1] as "incoming" | "active");
+      }
+    };
+    const sub = Linking.addEventListener("url", (e) => open(e.url));
+    return () => sub.remove();
+  }, []);
   useEffect(() => {
     if (!removeArmed) return;
     const timer = setTimeout(() => setRemoveArmed(null), 4000);
@@ -320,10 +343,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
                       .catch((e) => setError(e.message)),
                 },
                 {
-                  label: removeArmed === active.id ? "Tap again to remove" : "Remove",
+                  label:
+                    removeArmed === active.id
+                      ? "Tap again to remove"
+                      : "Remove",
                   icon: "trash-2",
                   onPress: () => {
-                    if (removeArmed !== active.id) return setRemoveArmed(active.id);
+                    if (removeArmed !== active.id)
+                      return setRemoveArmed(active.id);
                     setRemoveArmed(null);
                     void callCommand<ReminderResult>(`/${active.id}/reminder`, {
                       action: "remove",
@@ -370,6 +397,66 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
         ]}
       />
+      {__DEV__ && preview && (
+        <CallScreen
+          visible
+          heading={preview === "incoming" ? "Incoming call" : "On call"}
+          reason="Swim session · starts 09:30"
+          status={preview === "incoming" ? "Ringing" : "Listening"}
+          since={preview === "active" ? Date.now() - 42000 : undefined}
+          outcome={previewOutcome}
+          actions={
+            preview === "active"
+              ? [
+                  {
+                    label: "Start",
+                    icon: "play",
+                    primary: true,
+                    onPress: () => setPreviewOutcome("Started"),
+                  },
+                  {
+                    label:
+                      removeArmed === "preview"
+                        ? "Tap again to remove"
+                        : "Remove",
+                    icon: "trash-2",
+                    onPress: () =>
+                      removeArmed === "preview"
+                        ? setPreviewOutcome("Removed")
+                        : setRemoveArmed("preview"),
+                  },
+                ]
+              : []
+          }
+          controls={
+            preview === "incoming"
+              ? [
+                  {
+                    label: "Decline",
+                    icon: "phone-off",
+                    tone: "plain",
+                    onPress: () => setPreview(null),
+                  },
+                  {
+                    label: "Answer",
+                    icon: "phone",
+                    tone: "accept",
+                    onPress: () => setPreview("active"),
+                  },
+                ]
+              : [
+                  { label: "Mute", icon: "mic", onPress: () => {} },
+                  { label: "Earpiece", icon: "phone", onPress: () => {} },
+                  {
+                    label: "End",
+                    icon: "phone-off",
+                    tone: "end",
+                    onPress: () => setPreview(null),
+                  },
+                ]
+          }
+        />
+      )}
     </Context.Provider>
   );
 }
