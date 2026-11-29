@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Scenery } from "./scenery";
-import { color, radius, touchMin } from "./tokens";
+import { color, heading, radius, space, text, touchMin, weight } from "./tokens";
 
 /** The phone's palette, from the shared token layer (src/tokens.ts mirrors the web). */
 export const colors = {
@@ -32,78 +32,67 @@ export const colors = {
   ink: color.accentInk,
   error: color.danger,
 };
-const headingShadow = {
-  textShadowColor: "rgba(20, 41, 44, 0.6)",
-  textShadowOffset: { width: 0, height: 2 },
-  textShadowRadius: 14,
-};
 export const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   screen: { flex: 1, backgroundColor: "transparent" },
-  content: { padding: 16, paddingTop: 20, paddingBottom: 32, gap: 14 },
+  content: {
+    padding: space(4),
+    paddingTop: space(5),
+    paddingBottom: space(8),
+    gap: space(3),
+  },
   title: {
-    fontSize: 29,
-    fontWeight: "400",
+    ...text["2xl"],
+    fontWeight: weight.normal,
     color: colors.text,
-    letterSpacing: -1.1,
-    ...headingShadow,
+    ...heading,
   },
-  subtitle: {
-    fontSize: 14,
-    color: colors.muted,
-    lineHeight: 21,
-  },
-  text: { fontSize: 15, color: colors.text, lineHeight: 24 },
+  subtitle: { ...text.sm, color: colors.muted },
+  text: { ...text.base, color: colors.text },
   label: {
-    fontSize: 12,
-    fontWeight: "500",
+    ...text.xs,
+    fontWeight: weight.medium,
     color: colors.muted,
-    marginBottom: 6,
-    letterSpacing: 0.2,
+    marginBottom: space(1.5),
   },
   panel: {
     backgroundColor: colors.glass,
     borderColor: colors.glassBorder,
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 18,
-    gap: 10,
-    shadowColor: "#102024",
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 0,
+    borderRadius: radius.xl,
+    padding: space(4),
+    gap: space(3),
   },
   input: {
     backgroundColor: colors.control,
     borderWidth: 1,
     borderColor: colors.controlBorder,
     borderRadius: radius.xl,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingHorizontal: space(3.5),
+    paddingVertical: space(2.75),
     color: colors.text,
-    fontSize: 15,
+    ...text.base,
     minHeight: touchMin,
   },
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 8,
+    gap: space(2),
   },
   button: {
     minHeight: touchMin,
     borderRadius: radius.xl,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
+    paddingHorizontal: space(4),
+    paddingVertical: space(2.75),
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.buttonBorder,
     backgroundColor: colors.buttonFill,
   },
-  buttonText: { fontSize: 14, fontWeight: "500", color: colors.text },
-  error: { color: colors.error, fontSize: 14, lineHeight: 21 },
+  buttonText: { ...text.sm, fontWeight: weight.medium, color: colors.text },
+  error: { ...text.sm, color: colors.error },
 });
 export function Button({
   title,

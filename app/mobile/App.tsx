@@ -21,7 +21,7 @@ import { Embedded } from "./src/embedded";
 import { Scenery } from "./src/scenery";
 import { Settings } from "./src/settings";
 import { routinePush } from "./src/routine-push";
-import { Today } from "./src/tasks";
+import { TodayScreen } from "./src/today";
 import { TaskList } from "./src/task-list";
 import {
   Button,
@@ -35,6 +35,8 @@ import {
   colors,
 } from "./src/ui";
 import { Workspace } from "./src/workspace";
+import { Feather } from "@expo/vector-icons";
+import { color, radius, space, text as type, weight } from "./src/tokens";
 import { DEV_USB, SERVER_ORIGIN } from "./src/server";
 
 type Tab =
@@ -146,13 +148,15 @@ function Application() {
           <Image
             source={require("./assets/brand/logo-mark.png")}
             accessibilityIgnoresInvertColors
-            style={{ width: 56, height: 56, borderRadius: 14, marginBottom: 6 }}
+            style={{
+              width: 56,
+              height: 56,
+              borderRadius: radius.xl,
+              marginBottom: space(1.5),
+            }}
           />
-          <Text style={eyebrow}>YOUR PERSONAL WORKSPACE</Text>
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { fontSize: 27 }]}
-          >
+          <Text style={eyebrow}>Your personal workspace</Text>
+          <Text accessibilityRole="header" style={styles.title}>
             Welcome to Yggdras
           </Text>
           <Text style={[styles.subtitle, { marginBottom: 6 }]}>
@@ -233,7 +237,10 @@ function Application() {
               style={{ flex: 1, display: value === tab ? "flex" : "none" }}
             >
               {value === "today" && (
-                <Today active={tab === value} openNotes={() => open("notes")} />
+                <TodayScreen
+                  active={tab === value}
+                  openNotes={() => open("notes")}
+                />
               )}
               {value === "tasks" && <TaskList active={tab === value} />}
               {value === "calendar" && <Calendar active={tab === value} />}
@@ -278,33 +285,50 @@ function Application() {
                         ],
                         ["settings", "Settings", "Account and preferences"],
                       ] as const
-                    ).map(([value, label, hint], index) => (
-                      <Pressable
-                        key={value}
-                        accessibilityRole="button"
-                        accessibilityLabel={label}
-                        onPress={() => open(value)}
-                        style={({ pressed }) => ({
-                          flexDirection: "row",
-                          alignItems: "center",
-                          minHeight: 56,
-                          paddingVertical: 8,
-                          borderTopWidth: index ? 1 : 0,
-                          borderTopColor: colors.line,
-                          opacity: pressed ? 0.7 : 1,
-                        })}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.text}>{label}</Text>
-                          <Text style={[styles.subtitle, { fontSize: 12 }]}>
-                            {hint}
-                          </Text>
-                        </View>
-                        <Text style={{ color: colors.muted, fontSize: 20 }}>
-                          ›
-                        </Text>
-                      </Pressable>
-                    ))}
+                    ).map(([value, label, hint], index) => {
+                      const icon = (
+                        {
+                          notes: "file-text",
+                          graph: "share-2",
+                          connectors: "link",
+                          skills: "zap",
+                          calls: "phone",
+                          background: "activity",
+                          settings: "settings",
+                        } as const
+                      )[value];
+                      return (
+                        <Pressable
+                          key={value}
+                          accessibilityRole="button"
+                          accessibilityLabel={label}
+                          onPress={() => open(value)}
+                          style={({ pressed }) => ({
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: space(3),
+                            minHeight: 56,
+                            paddingVertical: space(2),
+                            borderTopWidth: index ? 1 : 0,
+                            borderTopColor: colors.line,
+                            opacity: pressed ? 0.7 : 1,
+                          })}
+                        >
+                          <Feather name={icon} size={20} color={color.muted} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.text}>{label}</Text>
+                            <Text style={[styles.subtitle, type.xs]}>
+                              {hint}
+                            </Text>
+                          </View>
+                          <Feather
+                            name="chevron-right"
+                            size={18}
+                            color={color.muted}
+                          />
+                        </Pressable>
+                      );
+                    })}
                   </Panel>
                 </Page>
               )}
@@ -314,11 +338,11 @@ function Application() {
             accessibilityRole="tablist"
             style={{
               flexDirection: "row",
-              marginHorizontal: 12,
-              marginBottom: 10,
-              marginTop: 4,
-              padding: 4,
-              borderRadius: 20,
+              marginHorizontal: space(3),
+              marginBottom: space(2.5),
+              marginTop: space(1),
+              padding: space(1),
+              borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.glassBorder,
               backgroundColor: colors.glass,
@@ -333,20 +357,38 @@ function Application() {
                   onPress={() => open(value)}
                   style={({ pressed }) => ({
                     flex: 1,
-                    minHeight: 48,
+                    minHeight: 56,
+                    gap: space(0.5),
                     alignItems: "center",
                     justifyContent: "center",
-                    borderRadius: 16,
+                    borderRadius: radius.lg,
                     backgroundColor: selected(value)
-                      ? "rgba(255, 255, 255, 0.1)"
+                      ? color.selected
                       : "transparent",
                     opacity: pressed ? 0.7 : 1,
                   })}
                 >
+                  <Feather
+                    name={
+                      (
+                        {
+                          today: "sun",
+                          tasks: "check-circle",
+                          calendar: "calendar",
+                          chat: "message-circle",
+                          more: "grid",
+                        } as const
+                      )[value]
+                    }
+                    size={20}
+                    color={selected(value) ? color.text : color.muted}
+                  />
                   <Text
                     style={{
-                      fontSize: 13,
-                      fontWeight: selected(value) ? "600" : "400",
+                      ...type.xs,
+                      fontWeight: selected(value)
+                        ? weight.semibold
+                        : weight.normal,
                       color: selected(value) ? colors.text : colors.muted,
                     }}
                   >
@@ -361,12 +403,7 @@ function Application() {
     </Workspace>
   );
 }
-const eyebrow = {
-  fontSize: 10,
-  letterSpacing: 1.6,
-  fontWeight: "600" as const,
-  color: colors.muted,
-};
+const eyebrow = { ...type.xs, fontWeight: weight.medium, color: colors.muted };
 export default function App() {
   return (
     <SafeAreaProvider>

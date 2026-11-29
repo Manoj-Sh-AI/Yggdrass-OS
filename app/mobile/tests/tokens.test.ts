@@ -1,6 +1,6 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { color, duration, radius, stroke, text, touchMin, weight } from "../src/tokens";
+import { color, duration, heading, radius, stroke, text, touchMin, weight } from "../src/tokens";
 
 // One design system (decision 20261129-one-design-system-phone-and-web): every phone token
 // is a copy of a web value. This fails when either side changes alone.
@@ -46,4 +46,5 @@ it("status colours, radii, type, weights, durations and touch size match tokens.
   for (const [name, value] of Object.entries(duration)) has(tokens, `--duration-${name}: ${value}ms;`);
   has(tokens, `--touch-min: ${touchMin}px;`);
   has(tokens, `--stroke: ${stroke}px;`);
+  has(openAir, `letter-spacing: ${heading.letterSpacing}px; text-shadow: 0 ${heading.textShadowOffset.height}px ${heading.textShadowRadius}px ${heading.textShadowColor}`);
 });

@@ -11,7 +11,8 @@ export type View = "today" | "upcoming" | "inbox" | "done";
 /** One line in a list: a task (can be ticked) or an event (read-only). */
 export type Item =
   | { kind: "task"; key: string; task: Task; at?: string; until?: string }
-  | { kind: "event"; key: string; event: TimedItem; at: string; until: string };
+  | { kind: "event"; key: string; event: TimedItem; at: string; until: string }
+  | { kind: "allday"; key: string; title: string; at?: undefined };
 
 export type Section = {
   key: string;
@@ -97,7 +98,11 @@ export function today(
     !!i.at &&
     hourIn(i.at, timezone) >= EVENING &&
     dayKey(new Date(i.at), timezone) === day;
+  const allDay = (snapshot.date_items || [])
+    .filter((i) => i.starts_on <= day && i.ends_before > day)
+    .map((i): Item => ({ kind: "allday", key: `d:${i.id}`, title: i.title }));
   return [
+    { key: "allday", title: "All day", items: allDay },
     {
       key: "overdue",
       title: "Overdue",
@@ -224,3 +229,46 @@ export const PRIORITY = { 1: "High", 2: "Medium", 3: "Low" } as Record<
   number,
   string
 >;
+
+/**
+ * What is happening now, or next, today: the Today page's first line. Time remaining, not
+ * just clock times (ADHD research: time awareness). Events and timed tasks both count.
+ */
+export function nowNext(
+  snapshot: Snapshot,
+  day: string,
+  timezone: string,
+  now: number,
+): {
+  state: "now" | "next";
+  title: string;
+  kind: "event" | "task";
+  minutes: number;
+} | null {
+  const timed = timedOn(snapshot, day, timezone);
+  const span = (i: Item) =>
+    i.kind === "allday" || !i.at || !i.until
+      ? null
+      : [Date.parse(i.at), Date.parse(i.until)];
+  const current = timed.find((i) => {
+    const s = span(i);
+    return !!s && s[0] <= now && s[1] > now;
+  });
+  const pick = current || timed.find((i) => (span(i)?.[0] ?? 0) > now);
+  if (!pick || pick.kind === "allday") return null;
+  const [start, end] = span(pick)!;
+  return {
+    state: current ? "now" : "next",
+    title: pick.kind === "event" ? pick.event.title : pick.task.title,
+    kind: pick.kind,
+    minutes: Math.round(((current ? end : start) - now) / 60000),
+  };
+}
+
+/** "25 min", "2 h 10 min". */
+export function duration(minutes: number) {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}

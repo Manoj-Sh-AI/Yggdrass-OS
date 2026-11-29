@@ -1,5 +1,11 @@
 import { Feather } from "@expo/vector-icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Animated,
   PanResponder,
@@ -87,10 +93,25 @@ function useWindow(active: boolean) {
   return { snapshot, error, loading, changed, day, timezone };
 }
 
-export function TaskList({ active }: { active: boolean }) {
+export function TaskList({
+  active,
+  fixed,
+  header,
+}: {
+  active: boolean;
+  /** Show one view only, without the segments (the Today page uses "today"). */
+  fixed?: Mode;
+  /** Replaces the "Tasks" title; gets the loaded data (the Today page's Now/Next card). */
+  header?: (
+    snapshot: Snapshot | null,
+    day: string,
+    timezone: string,
+  ) => ReactNode;
+}) {
   const { snapshot, error, loading, changed, day, timezone } =
     useWindow(active);
-  const [mode, setMode] = useState<Mode>("today");
+  const [picked, setMode] = useState<Mode>("today");
+  const mode = fixed || picked;
   const [selected, setSelected] = useState<Task | null>(null);
   const [editing, setEditing] = useState<Task | null | "new">(null);
   const [moving, setMoving] = useState<Task | null>(null);
@@ -180,30 +201,36 @@ export function TaskList({ active }: { active: boolean }) {
   return (
     <View style={styles.screen}>
       <View style={local.header}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Tasks
-        </Text>
-        <View style={local.segments} accessibilityRole="tablist">
-          {VIEWS.map((v) => {
-            const on = mode === v.key;
-            const n = v.key === "done" ? 0 : count(v.key);
-            return (
-              <Pressable
-                key={v.key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: on }}
-                accessibilityLabel={n ? `${v.label}, ${n} tasks` : v.label}
-                onPress={() => setMode(v.key)}
-                style={[local.segment, on && local.segmentOn]}
-              >
-                <Text style={[local.segmentText, on && local.segmentTextOn]}>
-                  {v.label}
-                </Text>
-                {n > 0 && <Text style={local.segmentCount}>{n}</Text>}
-              </Pressable>
-            );
-          })}
-        </View>
+        {header ? (
+          header(snapshot, day, timezone)
+        ) : (
+          <Text accessibilityRole="header" style={styles.title}>
+            Tasks
+          </Text>
+        )}
+        {!fixed && (
+          <View style={local.segments} accessibilityRole="tablist">
+            {VIEWS.map((v) => {
+              const on = mode === v.key;
+              const n = v.key === "done" ? 0 : count(v.key);
+              return (
+                <Pressable
+                  key={v.key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={n ? `${v.label}, ${n} tasks` : v.label}
+                  onPress={() => setMode(v.key)}
+                  style={[local.segment, on && local.segmentOn]}
+                >
+                  <Text style={[local.segmentText, on && local.segmentTextOn]}>
+                    {v.label}
+                  </Text>
+                  {n > 0 && <Text style={local.segmentCount}>{n}</Text>}
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
         <ErrorText message={error || failure} />
       </View>
       {loading && !snapshot ? (
@@ -428,23 +455,52 @@ function Row({
     }),
   ).current;
 
+  if (item.kind === "allday") {
+    return (
+      <View
+        style={local.row}
+        accessible
+        accessibilityLabel={`All day, ${item.title}`}
+      >
+        <View style={local.slot}>
+          <Feather name="sun" size={20} color={color.muted} />
+        </View>
+        <View style={local.body}>
+          <Text style={local.title} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text style={local.detail}>All day</Text>
+        </View>
+      </View>
+    );
+  }
   if (item.kind === "event") {
     const past = Date.parse(item.until) < now;
     const span = `${clock(item.at, timezone)}–${clock(item.until, timezone)}`;
     return (
       <View
-        style={[local.row, past && { opacity: 0.5 }]}
+        style={local.row}
         accessible
-        accessibilityLabel={`Event, ${item.event.title}, ${span}`}
+        accessibilityLabel={`Event, ${item.event.title}, ${span}${past ? ", over" : ""}`}
       >
         <View style={local.slot}>
-          <Feather name="calendar" size={20} color={color.muted} />
+          <Feather
+            name="calendar"
+            size={20}
+            color={color.muted}
+          />
         </View>
         <View style={local.body}>
-          <Text style={local.title} numberOfLines={2}>
+          {/* A past event keeps its solid card (legible on any scenery); only the text quiets. */}
+          <Text
+            style={[local.title, past && { color: color.muted }]}
+            numberOfLines={2}
+          >
             {item.event.title}
           </Text>
-          <Text style={local.detail}>{span} · Event</Text>
+          <Text style={local.detail}>
+            {span} · {past ? "Ended" : "Event"}
+          </Text>
         </View>
       </View>
     );

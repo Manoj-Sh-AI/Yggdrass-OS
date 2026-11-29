@@ -1,4 +1,11 @@
-import { done, inbox, today, upcoming } from "../src/task-views";
+import {
+  done,
+  duration,
+  inbox,
+  nowNext,
+  today,
+  upcoming,
+} from "../src/task-views";
 import type { Snapshot, Task, TimedItem } from "../src/types";
 
 const TZ = "Europe/Berlin";
@@ -88,7 +95,13 @@ it("Today puts overdue first, then the schedule (events and timed tasks), tasks,
   const titles = (k: string) =>
     sections
       .find((x) => x.key === k)!
-      .items.map((i) => (i.kind === "task" ? i.task.id : i.event.id));
+      .items.map((i) =>
+        i.kind === "task"
+          ? i.task.id
+          : i.kind === "event"
+            ? i.event.id
+            : i.title,
+      );
   expect(titles("overdue")).toEqual(["late"]);
   expect(titles("schedule")).toEqual(["swim", "timed"]); // in time order, events and tasks mixed
   expect(titles("tasks")).toEqual(["urgent", "today"]); // high priority first; timed task not repeated
@@ -128,4 +141,43 @@ it("Upcoming has a section per day for a week, then weeks; Inbox holds undated; 
   expect(
     done(s)[0].items.map((i) => (i.kind === "task" ? i.task.id : "")),
   ).toEqual(["finished"]);
+});
+
+it("Now/Next says what is on and how long is left, or what is next and when", () => {
+  const s = snapshot({
+    events: [event("swim", "2026-11-29T08:30:00Z", "2026-11-29T09:15:00Z")],
+    date_items: [
+      {
+        id: "h",
+        title: "Holiday",
+        description: "",
+        starts_on: DAY,
+        ends_before: "2026-11-30",
+        kind: "holiday",
+        version: 1,
+      },
+    ],
+  } as Partial<Snapshot>);
+  expect(nowNext(s, DAY, TZ, Date.parse("2026-11-29T06:00:00Z"))).toEqual({
+    state: "next",
+    title: "swim",
+    kind: "event",
+    minutes: 150,
+  });
+  expect(nowNext(s, DAY, TZ, Date.parse("2026-11-29T08:50:00Z"))).toEqual({
+    state: "now",
+    title: "swim",
+    kind: "event",
+    minutes: 25,
+  });
+  expect(nowNext(s, DAY, TZ, Date.parse("2026-11-29T10:00:00Z"))).toBeNull();
+  expect(today(s, DAY, TZ)[0]).toMatchObject({
+    key: "allday",
+    items: [{ kind: "allday", title: "Holiday" }],
+  });
+  expect([duration(25), duration(150), duration(120)]).toEqual([
+    "25 min",
+    "2 h 30 min",
+    "2 h",
+  ]);
 });

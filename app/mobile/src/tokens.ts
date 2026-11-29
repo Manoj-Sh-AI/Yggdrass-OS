@@ -46,6 +46,8 @@ export const text = {
   base: { fontSize: 16, lineHeight: 16 * 1.4 },
   lg: { fontSize: 20, lineHeight: 20 * 1.25 },
   xl: { fontSize: 24, lineHeight: 24 * 1.25 },
+  "2xl": { fontSize: 28, lineHeight: 28 * 1.1 },
+  "3xl": { fontSize: 36, lineHeight: 36 * 1 },
 } as const;
 
 /** Font weights (tokens.css --font-weight-*). Never 300: too thin on dark backgrounds. */
@@ -72,3 +74,11 @@ export const touchMin = 48;
 
 /** Line width for checkboxes and progress rings (tokens.css --stroke; Manoj, 2026-11-29). */
 export const stroke = 1.5;
+
+/** Page titles over the scenery (open-air.css .page-intro h1): legible, not a glow. */
+export const heading = {
+  letterSpacing: -1.1,
+  textShadowColor: "#14292c80",
+  textShadowOffset: { width: 0, height: 2 },
+  textShadowRadius: 20,
+} as const;
