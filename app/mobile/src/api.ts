@@ -60,9 +60,7 @@ export function validOrigin(value: string, allowLoopback = DEV_USB) {
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     )
   )
-    throw new Error(
-      "Use your application’s HTTPS address.",
-    );
+    throw new Error("Use your application’s HTTPS address.");
   return url.origin;
 }
 export function session() {
@@ -186,6 +184,20 @@ export async function command<T = unknown>(
   pending.delete(fingerprint);
   return result;
 }
+/** A change Yggdras proposed in chat, waiting for Manoj (agent_proposals, 2026-11-29). */
+export type Review = {
+  id: string;
+  version: number;
+  agent_id: string;
+  conversation_id?: string | null;
+  payload: {
+    operation: string;
+    data: Record<string, unknown>;
+    explanation: string;
+  };
+  current?: Record<string, unknown> | null;
+  blocked?: string;
+};
 export const api = {
   planning: (
     start: string,
@@ -223,6 +235,7 @@ export const api = {
         id: string;
         version: number;
         agent_id: string;
+        conversation_id?: string | null;
         blocked: string;
         current: Record<string, unknown> | null;
         payload: {

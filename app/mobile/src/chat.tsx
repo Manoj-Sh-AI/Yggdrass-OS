@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
 import { radius, text, touchMin, weight } from "./tokens";
+import { ReviewCards } from "./review-cards";
 import {
   Alert,
   AppState,
@@ -499,6 +500,8 @@ export function Chat({ active }: { active: boolean }) {
               );
             }}
           />
+          {/* Proposed changes and notes wait here for Manoj's button (2026-11-29). */}
+          <ReviewCards conversationId={conversation.id} />
           <View
             style={{
               margin: 8,

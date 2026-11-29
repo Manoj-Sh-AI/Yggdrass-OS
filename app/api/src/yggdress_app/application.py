@@ -108,6 +108,7 @@ def create_app(
     notes = notes or NotesProxy()
     api.state.notes_proxy = notes
     store = AgentStore(database)
+    store.tools.notes = notes  # note.create proposals (2026-11-29)
     api.state.agent_store = store
     api.state.agent_runtime = None
     fingerprint = token_hash(settings.password_hash)

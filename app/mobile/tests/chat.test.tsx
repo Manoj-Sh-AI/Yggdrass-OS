@@ -14,6 +14,8 @@ jest.mock("../src/api", () => ({
     catalog: jest.fn(),
     history: jest.fn(),
     chat: jest.fn(),
+    reviews: jest.fn(async () => ({ reviews: [] })),
+    resolve: jest.fn(),
   },
 }));
 const conversation = {

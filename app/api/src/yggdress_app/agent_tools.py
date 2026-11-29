@@ -14,6 +14,17 @@ from .planning_models import Command, ExecutionInput, Model, TaskInput, TimeInpu
 from .temporal import DateItemInput, TimeCommand, temporal_result
 
 
+class NoteDraft(Model):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,199}$")
+    text: str = Field(min_length=20, max_length=100000)
+
+    @model_validator(mode="after")
+    def template(self):
+        if not self.text.startswith("---\n") or f"slug: {self.slug}" not in self.text:
+            raise ValueError("A note needs the note template's frontmatter with its slug.")
+        return self
+
+
 class Proposal(Model):
     operation: Literal[
         "task.create",
@@ -32,6 +43,7 @@ class Proposal(Model):
         "block.create",
         "block.update",
         "block.remove",
+        "note.create",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
@@ -40,6 +52,13 @@ class Proposal(Model):
 
     @model_validator(mode="after")
     def valid(self):
+        if self.operation == "note.create":
+            # A brain note Yggdras drafted (Manoj, 2026-11-29: "save this conversation to my
+            # brain"); it is written only when he presses Push to second brain.
+            NoteDraft.model_validate(self.data)
+            if self.id is not None or self.version is not None:
+                raise ValueError("Creation cannot identify an existing item.")
+            return self
         create = self.operation.endswith(".create")
         if create and (self.id is not None or self.version is not None):
             raise ValueError("Creation cannot identify an existing item.")
@@ -208,6 +227,8 @@ class ApplicationTools:
         ).fetchall()
         return {"items": jsonable_encoder(rows[: body.limit]), "truncated": len(rows) > body.limit}
 
+    notes = None  # set by the application: the Brain notes client
+
     def inspect(self, proposal, db=None):
         """Read current values; approvals never authorize an unknown target version."""
         if proposal.id is None:
@@ -275,6 +296,14 @@ class ApplicationTools:
         return {**baseline, **proposal.data}
 
     def execute(self, proposal, key, db):
+        if proposal.operation == "note.create":
+            # Through the Brain's own checked write: the note checker, the graph and Lia's
+            # maps update exactly as for a note made in Notes.
+            if self.notes is None:
+                raise HTTPException(503, "Notes are not connected, so the note was not saved.")
+            out = self.notes.create("agent-proposals", proposal.data["text"], proposal.data["slug"])
+            note = (out or {}).get("note") or {}
+            return {"note": proposal.data["slug"], "title": note.get("title", "")}
         db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         current = self.inspect(proposal, db)
         values = {"key": key, "id": proposal.id, "version": proposal.version, "data": proposal.data}
