@@ -139,6 +139,30 @@ const AREA_NAMES = {
 // Area hues; every area is drawn at the same saturation and lightness, so none shouts.
 const AREA_HUE = { "01-health": 150, "02-relationships": 330, "03-work-career": 212, "04-learning": 40,
   "05-money": 178, "06-purpose": 268, "07-home-admin": 22, "08-rest-joy": 2, "cross": 220 };
+// A new folder's hue comes from its number alone (Manoj, 2026-11-29), the same rule as
+// app/mobile/src/folder-colors.ts and app/web/src/lib/folder-colors.ts: a golden-angle step,
+// nudged away from the life-area hues and from lower-numbered folders. Never repaints others.
+const HUE_CACHE = new Map();
+function hueForCode(code) {
+  if (HUE_CACHE.has(code)) return HUE_CACHE.get(code);
+  const taken = Object.values(AREA_HUE).filter((h, i) => Object.keys(AREA_HUE)[i] !== "cross");
+  for (let c = 20; c < code; c++) taken.push(hueForCode(c));
+  const dist = (a, b) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  let hue = (90 + (code - 20) * 137.508) % 360;
+  for (const gap of [20, 14, 8, 0]) {
+    let x = hue, steps = 0;
+    const near = (v) => taken.some((t) => dist(v, t) < gap);
+    while (near(x) && steps < 36) { x = (x + 10) % 360; steps++; }
+    if (!near(x)) { hue = x; break; }
+  }
+  const out = Math.round(hue) % 360;
+  HUE_CACHE.set(code, out);
+  return out;
+}
+function folderHue(k) {
+  const m = /^(\d{2})-/.exec(k || "");
+  return m && Number(m[1]) >= 20 ? hueForCode(Number(m[1])) : 90;
+}
 // Graph colours per theme (the sidebar has its own CSS tokens).
 const LOOK = {
   dark: { bg: "#202226", node: "#9fa4ab", hub: "#c2c6cc", edge: "rgba(170,176,184,0.30)", hubEdge: "rgba(170,176,184,0.13)",
@@ -243,13 +267,13 @@ function dark() {
 let L = LOOK.light;
 function areaColour(n, alpha = 1) {
   const k = colourKey(n);
-  const hue = k in AREA_HUE ? AREA_HUE[k] : (extraKeys.indexOf(k) * 47 + 90) % 360;
+  const hue = k in AREA_HUE ? AREA_HUE[k] : folderHue(k);
   const s = k === "cross" ? 8 : L.areaS;
   return `hsla(${hue}, ${s}%, ${L.areaL}%, ${alpha})`;
 }
 const classic = () => state.style === "classic";
 function classicArea(k) {
-  const hue = k in AREA_HUE ? AREA_HUE[k] : (extraKeys.indexOf(k) * 47 + 90) % 360;
+  const hue = k in AREA_HUE ? AREA_HUE[k] : folderHue(k);
   return `hsl(${hue}, ${k === "cross" ? 6 : 55}%, ${L.areaL}%)`;
 }
 function swatch(k) { return classic() ? classicArea(k) : areaColour({ area: k, shelf: k }); }

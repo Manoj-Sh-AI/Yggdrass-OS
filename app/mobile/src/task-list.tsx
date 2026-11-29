@@ -37,6 +37,7 @@ import {
   weight,
 } from "./tokens";
 import type { Snapshot, Task } from "./types";
+import { asFolder, folderColor } from "./folder-colors";
 import { ErrorText, Loading, Sheet, styles } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -483,12 +484,9 @@ function Row({
         accessible
         accessibilityLabel={`Event, ${item.event.title}, ${span}${past ? ", over" : ""}`}
       >
+        <Stripe folder={item.event.area} />
         <View style={local.slot}>
-          <Feather
-            name="calendar"
-            size={20}
-            color={color.muted}
-          />
+          <Feather name="calendar" size={20} color={color.muted} />
         </View>
         <View style={local.body}>
           {/* A past event keeps its solid card (legible on any scenery); only the text quiets. */}
@@ -533,6 +531,7 @@ function Row({
         accessibilityHint="Opens the task. Swipe right to complete, left to move it."
         style={[local.row, ticked && !t.done && { opacity: 0.8 }]}
       >
+        <Stripe folder={t.area} />
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked }}
@@ -600,7 +599,7 @@ function QuickAdd({
         title: name,
         objective: name,
         description: "",
-        area: "work",
+        area: "cross",
         due_date: due,
         estimated_minutes: 30,
         timezone,
@@ -693,6 +692,14 @@ const local = StyleSheet.create({
     borderColor: color.glassBorder,
     backgroundColor: color.glass,
   },
+  stripe: {
+    position: "absolute",
+    left: 0,
+    top: space(3),
+    bottom: space(3),
+    width: stroke * 2,
+    borderRadius: radius.full,
+  },
   slot: {
     width: touchMin,
     height: touchMin,
@@ -773,4 +780,15 @@ function shortDay(d: string) {
     day: "numeric",
     month: "short",
   });
+}
+
+/** The folder's colour as a thin bar at the row's left edge (the graph's colour). */
+function Stripe({ folder }: { folder?: string | null }) {
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[local.stripe, { backgroundColor: folderColor(asFolder(folder)) }]}
+    />
+  );
 }

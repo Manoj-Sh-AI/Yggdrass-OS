@@ -72,9 +72,14 @@ export function today(
   snapshot: Snapshot,
   day: string,
   timezone: string,
+  now = Date.now(),
 ): Section[] {
   const open = snapshot.tasks.filter((t) => !t.done && t.state !== "skipped");
-  const timed = timedOn(snapshot, day, timezone);
+  // Once its time has passed an item leaves Today (Manoj, 2026-11-29); the Calendar keeps it,
+  // yellow until he answers Completed or Not done.
+  const timed = timedOn(snapshot, day, timezone).filter(
+    (i) => !(i.kind !== "allday" && i.until && Date.parse(i.until) <= now),
+  );
   const timedTasks = new Set(
     timed
       .filter((i) => i.kind === "task")
@@ -200,8 +205,9 @@ export function sections(
   snapshot: Snapshot,
   day: string,
   timezone: string,
+  now = Date.now(),
 ) {
-  if (view === "today") return today(snapshot, day, timezone);
+  if (view === "today") return today(snapshot, day, timezone, now);
   if (view === "upcoming") return upcoming(snapshot, day, timezone);
   if (view === "inbox") return inbox(snapshot);
   return done(snapshot);

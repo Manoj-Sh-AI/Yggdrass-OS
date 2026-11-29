@@ -446,3 +446,34 @@ def test_task_schedule_summary_includes_blocks_outside_calendar_range(signed_in)
     assert state["tasks"][0]["next_scheduled_at"] is not None
     send(client, "block.remove", {}, scheduled["id"], 1)
     assert read(client)["tasks"][0]["scheduled_block_count"] == 0
+
+
+def test_events_keep_their_folder_and_past_items_record_an_answer(signed_in):
+    """Manoj, 2026-11-29: items take their folder's colour; a past item is marked Completed
+    or Not done in the calendar, into the same outcome trail the calls write."""
+    client = signed_in[0]
+    made = send(
+        client,
+        "event.create",
+        {"title": "Synthetic swim", "start": "2026-03-29T09:00", "end": "2026-03-29T10:00",
+         "area": "20-yggdras-log"},
+    )  # fmt: skip
+    send(
+        client,
+        "event.create",
+        {"title": "Bad folder", "start": "2026-03-29T11:00", "end": "2026-03-29T12:00",
+         "area": "Not A Folder"},
+        status=422,
+    )  # fmt: skip
+    state = read(client, "2026-03-29", "2026-03-29")
+    assert [e["area"] for e in state["events"]] == ["20-yggdras-log"]
+    assert state["outcomes"] == []
+    for answer in ("not_done", "completed"):  # the latest answer wins
+        send(
+            client,
+            "outcome.record",
+            {"item_kind": "event", "item_id": made["id"], "occurrence": "2026-03-29",
+             "outcome": answer},
+        )  # fmt: skip
+    outcomes = read(client, "2026-03-29", "2026-03-29")["outcomes"]
+    assert [(o["item_id"], o["outcome"]) for o in outcomes] == [(made["id"], "completed")]

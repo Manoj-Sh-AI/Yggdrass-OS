@@ -10,7 +10,9 @@ import { TaskDetails, Tasks } from "../src/tasks";
 import { api } from "../src/api";
 import type { Task, Snapshot } from "../src/types";
 
-jest.mock("../src/api", () => ({ api: { plan: jest.fn() } }));
+jest.mock("../src/api", () => ({
+  api: { plan: jest.fn(), folders: jest.fn(async () => []) },
+}));
 const task = {
   id: "task-b",
   title: "Invented task",

@@ -7,7 +7,9 @@ import {
 import { GoalEditor, RoutineEditor } from "../src/planning-library";
 import { TaskEditor } from "../src/tasks";
 import { api } from "../src/api";
-jest.mock("../src/api", () => ({ api: { plan: jest.fn() } }));
+jest.mock("../src/api", () => ({
+  api: { plan: jest.fn(), folders: jest.fn(async () => []) },
+}));
 jest.mock("../src/workspace", () => ({
   useWorkspace: () => ({ timezone: "Europe/Berlin" }),
 }));

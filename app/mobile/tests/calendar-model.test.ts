@@ -65,21 +65,32 @@ test("a day lists all-day items, then timed items by start, then tasks", () => {
     "t",
   ]);
   expect(
-    entriesOn(s, "2030-04-10", zone, { events: false, tasks: true, availability: true }).map(
-      (e) => e.id,
-    ),
+    entriesOn(s, "2030-04-10", zone, {
+      events: false,
+      tasks: true,
+      availability: true,
+    }).map((e) => e.id),
   ).toEqual(["t"]);
 });
 
 test("a timed item is placed in local minutes and clipped to the day", () => {
   // 09:30–10:15 Berlin (summer time) on the day itself.
-  expect(span(event("a", "2030-06-10T07:30:00Z", "2030-06-10T08:15:00Z"), "2030-06-10", zone)).toEqual({
+  expect(
+    span(
+      event("a", "2030-06-10T07:30:00Z", "2030-06-10T08:15:00Z"),
+      "2030-06-10",
+      zone,
+    ),
+  ).toEqual({
     start: 570,
     end: 615,
   });
   // An overnight item fills the rest of its first day and the start of the next.
   const night = event("n", "2030-06-10T20:00:00Z", "2030-06-11T05:00:00Z");
-  expect(span(night, "2030-06-10", zone)).toEqual({ start: 22 * 60, end: 24 * 60 });
+  expect(span(night, "2030-06-10", zone)).toEqual({
+    start: 22 * 60,
+    end: 24 * 60,
+  });
   expect(span(night, "2030-06-11", zone)).toEqual({ start: 0, end: 7 * 60 });
 });
 
@@ -96,13 +107,17 @@ test("overlapping items share the width; separate ones get it all", () => {
 
 test("neighbouring months merge without duplicates", () => {
   const a = snapshot({ tasks: [task("x", "2030-04-30")] });
-  const b = snapshot({ tasks: [task("x", "2030-04-30"), task("y", "2030-05-01")] });
+  const b = snapshot({
+    tasks: [task("x", "2030-04-30"), task("y", "2030-05-01")],
+  });
   expect(merge(a, b)!.tasks.map((t) => t.id)).toEqual(["x", "y"]);
   expect(merge(null, undefined)).toBeNull();
 });
 
 test("the schedule skips empty days", () => {
-  const s = snapshot({ tasks: [task("a", "2030-04-11"), task("b", "2030-04-14")] });
+  const s = snapshot({
+    tasks: [task("a", "2030-04-11"), task("b", "2030-04-14")],
+  });
   expect(schedule(s, "2030-04-10", zone).map((d) => d.day)).toEqual([
     "2030-04-11",
     "2030-04-14",
@@ -110,7 +125,62 @@ test("the schedule skips empty days", () => {
 });
 
 test("3-day shows three days and swipes by three", () => {
-  expect(visibleDays("3day", "2030-04-30")).toEqual(["2030-04-30", "2030-05-01", "2030-05-02"]);
+  expect(visibleDays("3day", "2030-04-30")).toEqual([
+    "2030-04-30",
+    "2030-05-01",
+    "2030-05-02",
+  ]);
   expect(visibleDays("day", "2030-04-30")).toEqual(["2030-04-30"]);
   expect([step("3day"), step("day"), step("month")]).toEqual([3, 1, 1]);
+});
+
+import { eventLook, eventState } from "../src/calendar-model";
+
+describe("past events wait for an answer", () => {
+  const swim = {
+    id: "e1",
+    title: "Swim",
+    description: "",
+    starts_at: "2026-11-29T08:30:00Z",
+    ends_at: "2026-11-29T09:15:00Z",
+    timezone: "Europe/Berlin",
+    version: 1,
+    area: "01-health",
+  };
+  const after = Date.parse("2026-11-29T12:00:00Z");
+  const answer = (outcome: "completed" | "not_done") => [
+    {
+      item_kind: "event" as const,
+      item_id: "e1",
+      occurrence: "2026-11-29",
+      outcome,
+    },
+  ];
+  it("is upcoming before it ends, yellow after until answered, then done or not done", () => {
+    expect(
+      eventState(swim, [], "Europe/Berlin", Date.parse("2026-11-29T08:00:00Z")),
+    ).toBe("upcoming");
+    expect(eventState(swim, [], "Europe/Berlin", after)).toBe("waiting");
+    expect(eventState(swim, answer("completed"), "Europe/Berlin", after)).toBe(
+      "done",
+    );
+    expect(eventState(swim, answer("not_done"), "Europe/Berlin", after)).toBe(
+      "not_done",
+    );
+  });
+  it("is yellow while waiting, its folder colour with a tick when done, grey with a cross when not", () => {
+    expect(eventLook("waiting", "01-health").fill).toBe("#d1a041");
+    expect(eventLook("done", "01-health")).toMatchObject({
+      fill: "hsl(150, 55%, 55%)",
+      mark: "✓ ",
+    });
+    expect(eventLook("not_done", "01-health")).toMatchObject({
+      fill: "hsl(220, 8%, 55%)",
+      mark: "✕ ",
+    });
+    expect(eventLook("upcoming", "21-journal")).toMatchObject({
+      fill: "hsl(238, 55%, 55%)",
+      mark: "",
+    });
+  });
 });

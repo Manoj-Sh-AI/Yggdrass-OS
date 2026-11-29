@@ -205,7 +205,17 @@ export type DailyLog = {
   summary: string;
   facts: string[];
 };
+/** A Notes folder (a Brain area); its colour comes from folder-colors (2026-11-29). */
+export type Folder = {
+  code: string;
+  value: string;
+  name: string;
+  notes: number;
+  own: boolean;
+};
 export const api = {
+  folders: () =>
+    request<{ folders: Folder[] }>("notes/folders").then((r) => r.folders),
   dailyLog: (day: string, timezone: string) =>
     request<DailyLog>(
       `application/daily-log?${new URLSearchParams({ day, timezone })}`,

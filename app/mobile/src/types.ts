@@ -24,6 +24,8 @@ export type Task = {
 export type TimedItem = {
   id: string;
   title: string;
+  /** The folder an event belongs to (its colour); null = Cross (2026-11-29). */
+  area?: string | null;
   description: string;
   starts_at: string;
   ends_at: string;
@@ -39,7 +41,15 @@ export type DateItem = {
   kind: string;
   version: number;
 };
+/** Manoj's answer for a past item (calls or the calendar), newest per occurrence. */
+export type Outcome = {
+  item_kind: "event" | "task" | "routine";
+  item_id: string;
+  occurrence: string;
+  outcome: "completed" | "not_done" | "not_answered" | "removed" | "started" | "snoozed";
+};
 export type Snapshot = {
+  outcomes?: Outcome[];
   dependencies?: { task_id: string; depends_on: string }[];
   tasks: Task[];
   events: TimedItem[];

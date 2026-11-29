@@ -103,6 +103,8 @@ class TimeInput(Zoned):
     task_id: UUID | None = None
     title: str = Field(default="", max_length=180)
     description: str = Field(default="", max_length=2000)
+    # The folder an event belongs to (its colour); None keeps it as it is (2026-11-29).
+    area: str | None = Field(default=None, pattern=r"^(cross|[0-9]{2}-[a-z0-9-]+)$")
 
 
 class DateRange(Zoned):
@@ -181,7 +183,17 @@ class Command(Model):
         "event.remove",
         "daily.save",
         "reminder.ack",
+        "outcome.record",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
     data: dict = Field(default_factory=dict)
+
+
+class OutcomeInput(Model):
+    """Manoj's answer for a past item, given in the calendar (2026-11-29)."""
+
+    item_kind: Literal["event", "task", "routine"]
+    item_id: UUID
+    occurrence: date
+    outcome: Literal["completed", "not_done"]

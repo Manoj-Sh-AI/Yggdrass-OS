@@ -31,6 +31,25 @@ import { TaskDetails, TaskEditor } from "./tasks";
 import type { Snapshot, Task, TimedItem } from "./types";
 import { Button, ErrorText, Loading, Panel, Sheet, colors, styles } from "./ui";
 import { usePlanning, useWorkspace } from "./workspace";
+import { createContext, useContext } from "react";
+import { eventLook, eventState } from "./calendar-model";
+import type { Outcome } from "./types";
+
+/** The day's answers, so every card can show yellow / ✓ / ✕ (Manoj, 2026-11-29). */
+const Looks = createContext<{ outcomes: Outcome[]; timezone: string }>({
+  outcomes: [],
+  timezone: "Europe/Berlin",
+});
+function lookOf(ctx: { outcomes: Outcome[]; timezone: string }, entry: Entry) {
+  if (entry.kind !== "event") return null;
+  return eventLook(
+    eventState(entry.item, ctx.outcomes, ctx.timezone),
+    entry.item.area || "cross",
+  );
+}
+function useLook(entry: Entry) {
+  return lookOf(useContext(Looks), entry);
+}
 import { Feather } from "@expo/vector-icons";
 import { radius, text, touchMin, weight } from "./tokens";
 
@@ -73,6 +92,7 @@ function Chip({
   onToggle: (task: Task) => void;
 }) {
   const filled = filledKind(entry);
+  const look = useLook(entry);
   const timed = entry.kind === "event" || entry.kind === "availability";
   const done = entry.kind === "task" && entry.done;
   return (
@@ -90,8 +110,16 @@ function Chip({
         borderRadius: radius.xl,
         borderWidth: 1,
         borderStyle: entry.kind === "availability" ? "dashed" : "solid",
-        borderColor: filled ? colors.accent : colors.buttonBorder,
-        backgroundColor: filled ? colors.accent : colors.glass, // solid on any scenery
+        borderColor: look
+          ? look.fill
+          : filled
+            ? colors.accent
+            : colors.buttonBorder,
+        backgroundColor: look
+          ? look.fill
+          : filled
+            ? colors.accent
+            : colors.glass, // solid on any scenery
         opacity: pressed ? 0.7 : 1,
       })}
     >
@@ -124,10 +152,17 @@ function Chip({
           style={{
             fontSize: text.sm.fontSize,
             fontWeight: weight.medium,
-            color: filled ? colors.ink : done ? colors.faint : colors.text,
+            color: look
+              ? look.ink
+              : filled
+                ? colors.ink
+                : done
+                  ? colors.faint
+                  : colors.text,
             textDecorationLine: done ? "line-through" : "none",
           }}
         >
+          {look?.mark}
           {entry.title}
         </Text>
         {timed && (
@@ -214,6 +249,7 @@ function MonthGrid({
   full: boolean;
   onPick: (day: string) => void;
 }) {
+  const looks = useContext(Looks);
   return (
     <View>
       <View style={{ flexDirection: "row" }}>
@@ -288,9 +324,9 @@ function MonthGrid({
                         borderRadius: radius.xs,
                         overflow: "hidden",
                         color: filledKind(e) ? colors.ink : colors.text,
-                        backgroundColor: filledKind(e)
-                          ? colors.accent
-                          : "transparent",
+                        backgroundColor:
+                          lookOf(looks, e)?.fill ??
+                          (filledKind(e) ? colors.accent : "transparent"),
                         textDecorationLine:
                           e.kind === "task" && e.done ? "line-through" : "none",
                       }}
@@ -346,6 +382,7 @@ function Timeline({
   onPickDay: (day: string) => void;
   onCreateAt: (day: string) => void;
 }) {
+  const looks = useContext(Looks);
   const scroller = useRef<ScrollView>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -466,6 +503,7 @@ function Timeline({
               ))}
               {timed.map((t) => {
                 const filled = t.entry.kind === "event";
+                const look = lookOf(looks, t.entry);
                 const item = t.entry.item as TimedItem;
                 return (
                   <Pressable
@@ -484,8 +522,16 @@ function Timeline({
                       borderRadius: radius.xl,
                       borderWidth: 1,
                       borderStyle: filled ? "solid" : "dashed",
-                      borderColor: filled ? colors.accent : colors.buttonBorder,
-                      backgroundColor: filled ? colors.accent : colors.glass,
+                      borderColor: look
+                        ? look.fill
+                        : filled
+                          ? colors.accent
+                          : colors.buttonBorder,
+                      backgroundColor: look
+                        ? look.fill
+                        : filled
+                          ? colors.accent
+                          : colors.glass,
                       overflow: "hidden",
                     }}
                   >
@@ -494,9 +540,14 @@ function Timeline({
                       style={{
                         fontSize: text.xs.fontSize,
                         fontWeight: weight.semibold,
-                        color: filled ? colors.ink : colors.text,
+                        color: look
+                          ? look.ink
+                          : filled
+                            ? colors.ink
+                            : colors.text,
                       }}
                     >
+                      {look?.mark}
                       {t.entry.title}
                     </Text>
                     <Text
@@ -661,330 +712,339 @@ export function Calendar({ active }: { active: boolean }) {
     if (view === "month" || view === "schedule") setView("day");
   };
   return (
-    <View style={{ flex: 1 }}>
-      <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Calendar views and filters"
-            onPress={() => setDrawer(true)}
-            style={{
-              width: 44,
-              height: 44,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Feather name="menu" size={22} color={colors.text} />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${monthTitle(selected)}, choose a date`}
-            accessibilityState={{ expanded: mini }}
-            onPress={() => setMini(!mini)}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-              flex: 1,
-              minHeight: touchMin,
-            }}
-          >
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={styles.title}
-            >
-              {new Date(`${month}-01T12:00:00`).toLocaleDateString(undefined, {
-                month: "long",
-              })}
-            </Text>
-            <Feather
-              name={mini ? "chevron-up" : "chevron-down"}
-              size={16}
-              color={colors.muted}
-            />
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go to today"
-            onPress={() => {
-              setSelected(today);
-              setMini(false);
-            }}
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: radius.xl,
-              borderWidth: 1,
-              borderColor: colors.buttonBorder,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Text
+    <Looks.Provider value={{ outcomes: snapshot?.outcomes || [], timezone }}>
+      <View style={{ flex: 1 }}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Calendar views and filters"
+              onPress={() => setDrawer(true)}
               style={{
-                fontSize: text.sm.fontSize,
-                fontWeight: weight.semibold,
-                color: colors.text,
+                width: 44,
+                height: 44,
+                alignItems: "center",
+                justifyContent: "center",
               }}
             >
-              {Number(today.slice(8))}
-            </Text>
-          </Pressable>
-        </View>
-        {mini && view !== "month" && (
-          <Panel>
-            <MonthGrid
-              month={month}
-              selected={selected}
-              today={today}
-              snapshot={snapshot}
-              timezone={timezone}
-              kinds={kinds}
-              full={false}
-              onPick={(day) => {
-                setSelected(day);
+              <Feather name="menu" size={22} color={colors.text} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${monthTitle(selected)}, choose a date`}
+              accessibilityState={{ expanded: mini }}
+              onPress={() => setMini(!mini)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                flex: 1,
+                minHeight: touchMin,
+              }}
+            >
+              <Text
+                accessibilityRole="header"
+                numberOfLines={1}
+                style={styles.title}
+              >
+                {new Date(`${month}-01T12:00:00`).toLocaleDateString(
+                  undefined,
+                  {
+                    month: "long",
+                  },
+                )}
+              </Text>
+              <Feather
+                name={mini ? "chevron-up" : "chevron-down"}
+                size={16}
+                color={colors.muted}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Go to today"
+              onPress={() => {
+                setSelected(today);
                 setMini(false);
               }}
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: radius.xl,
+                borderWidth: 1,
+                borderColor: colors.buttonBorder,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: text.sm.fontSize,
+                  fontWeight: weight.semibold,
+                  color: colors.text,
+                }}
+              >
+                {Number(today.slice(8))}
+              </Text>
+            </Pressable>
+          </View>
+          {mini && view !== "month" && (
+            <Panel>
+              <MonthGrid
+                month={month}
+                selected={selected}
+                today={today}
+                snapshot={snapshot}
+                timezone={timezone}
+                kinds={kinds}
+                full={false}
+                onPick={(day) => {
+                  setSelected(day);
+                  setMini(false);
+                }}
+              />
+              <View style={[styles.row, { justifyContent: "space-between" }]}>
+                <Button
+                  title="‹"
+                  accessibilityLabel="Previous month"
+                  onPress={() => setSelected(`${shiftMonth(month, -1)}-01`)}
+                />
+                <Button
+                  title="›"
+                  accessibilityLabel="Next month"
+                  onPress={() => setSelected(`${shiftMonth(month, 1)}-01`)}
+                />
+              </View>
+            </Panel>
+          )}
+          <ErrorText message={error || loadError} />
+          {!!loadError && (
+            <Button
+              title="Retry"
+              onPress={() => {
+                first.refresh();
+                second.refresh();
+              }}
             />
-            <View style={[styles.row, { justifyContent: "space-between" }]}>
-              <Button
-                title="‹"
-                accessibilityLabel="Previous month"
-                onPress={() => setSelected(`${shiftMonth(month, -1)}-01`)}
-              />
-              <Button
-                title="›"
-                accessibilityLabel="Next month"
-                onPress={() => setSelected(`${shiftMonth(month, 1)}-01`)}
-              />
-            </View>
-          </Panel>
-        )}
-        <ErrorText message={error || loadError} />
-        {!!loadError && (
-          <Button
-            title="Retry"
-            onPress={() => {
-              first.refresh();
-              second.refresh();
-            }}
-          />
-        )}
-        {(first.loading || second.loading) && !snapshot && <Loading />}
-      </View>
-      <View
-        style={{
-          flex: 1,
-          paddingHorizontal: view === "month" ? 8 : 16,
-          paddingTop: 8,
-        }}
-        onTouchStart={(e) => {
-          swipe.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
-        }}
-        onTouchEnd={(e) => {
-          const start = swipe.current;
-          swipe.current = null;
-          if (!start || view === "schedule") return;
-          const dx = e.nativeEvent.pageX - start.x;
-          const dy = e.nativeEvent.pageY - start.y;
-          if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy))
-            move(dx < 0 ? 1 : -1);
-        }}
-      >
-        {view === "schedule" && (
-          <ScheduleList
-            snapshot={snapshot}
-            from={selected}
-            today={today}
-            timezone={timezone}
-            kinds={kinds}
-            onOpen={onOpen}
-            onToggle={(t) => void onToggle(t)}
-            onPickDay={pickDay}
-          />
-        )}
-        {(view === "day" || view === "3day") && (
-          <Timeline
-            days={shown}
-            today={today}
-            snapshot={snapshot}
-            timezone={timezone}
-            kinds={kinds}
-            onOpen={onOpen}
-            onToggle={(t) => void onToggle(t)}
-            onPickDay={(day) => {
-              setSelected(day);
-              setView("day");
-            }}
-            onCreateAt={(day) => {
-              setEditorDay(day);
-              setEditor(null);
-            }}
-          />
-        )}
-        {view === "month" && (
-          <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
-            <MonthGrid
-              month={month}
-              selected={selected}
+          )}
+          {(first.loading || second.loading) && !snapshot && <Loading />}
+        </View>
+        <View
+          style={{
+            flex: 1,
+            paddingHorizontal: view === "month" ? 8 : 16,
+            paddingTop: 8,
+          }}
+          onTouchStart={(e) => {
+            swipe.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY };
+          }}
+          onTouchEnd={(e) => {
+            const start = swipe.current;
+            swipe.current = null;
+            if (!start || view === "schedule") return;
+            const dx = e.nativeEvent.pageX - start.x;
+            const dy = e.nativeEvent.pageY - start.y;
+            if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy))
+              move(dx < 0 ? 1 : -1);
+          }}
+        >
+          {view === "schedule" && (
+            <ScheduleList
+              snapshot={snapshot}
+              from={selected}
+              today={today}
+              timezone={timezone}
+              kinds={kinds}
+              onOpen={onOpen}
+              onToggle={(t) => void onToggle(t)}
+              onPickDay={pickDay}
+            />
+          )}
+          {(view === "day" || view === "3day") && (
+            <Timeline
+              days={shown}
               today={today}
               snapshot={snapshot}
               timezone={timezone}
               kinds={kinds}
-              full
-              onPick={pickDay}
+              onOpen={onOpen}
+              onToggle={(t) => void onToggle(t)}
+              onPickDay={(day) => {
+                setSelected(day);
+                setView("day");
+              }}
+              onCreateAt={(day) => {
+                setEditorDay(day);
+                setEditor(null);
+              }}
             />
-          </ScrollView>
+          )}
+          {view === "month" && (
+            <ScrollView contentContainerStyle={{ paddingBottom: 96 }}>
+              <MonthGrid
+                month={month}
+                selected={selected}
+                today={today}
+                snapshot={snapshot}
+                timezone={timezone}
+                kinds={kinds}
+                full
+                onPick={pickDay}
+              />
+            </ScrollView>
+          )}
+        </View>
+        {create && (
+          <View
+            style={{
+              position: "absolute",
+              right: 16,
+              bottom: 88,
+              alignItems: "flex-end",
+              gap: 8,
+            }}
+          >
+            {(
+              [
+                ["Task", () => setNewTask(selected)],
+                [
+                  "Event",
+                  () => {
+                    setEditorDay(selected);
+                    setEditor(null);
+                  },
+                ],
+              ] as const
+            ).map(([label, act]) => (
+              <Pressable
+                key={label}
+                accessibilityRole="button"
+                accessibilityLabel={`New ${label.toLowerCase()}`}
+                onPress={() => {
+                  setCreate(false);
+                  act();
+                }}
+                style={{
+                  minHeight: touchMin,
+                  justifyContent: "center",
+                  paddingHorizontal: 15,
+                  borderRadius: radius.xl,
+                  borderWidth: 1,
+                  borderColor: colors.glassBorder,
+                  backgroundColor: colors.glassStrong,
+                }}
+              >
+                <Text style={styles.buttonText}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
         )}
-      </View>
-      {create && (
-        <View
-          style={{
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={create ? "Close create menu" : "Create"}
+          onPress={() => setCreate(!create)}
+          style={({ pressed }) => ({
             position: "absolute",
             right: 16,
-            bottom: 88,
-            alignItems: "flex-end",
-            gap: 8,
-          }}
+            bottom: 16,
+            width: 56,
+            height: 56,
+            borderRadius: radius.full,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.accent,
+            opacity: pressed ? 0.8 : 1,
+          })}
         >
-          {(
-            [
-              ["Task", () => setNewTask(selected)],
+          <Feather name={create ? "x" : "plus"} size={26} color={colors.ink} />
+        </Pressable>
+        <Sheet
+          visible={drawer}
+          title="Calendar"
+          onClose={() => setDrawer(false)}
+        >
+          <Text style={styles.label}>View</Text>
+          <Panel>
+            {VIEWS.map((v) => (
+              <Pressable
+                key={v.value}
+                accessibilityRole="radio"
+                accessibilityLabel={v.label}
+                accessibilityState={{ checked: view === v.value }}
+                onPress={() => {
+                  setView(v.value);
+                  setDrawer(false);
+                }}
+                style={{
+                  minHeight: touchMin,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                <Text style={{ width: 20, color: colors.accent }}>
+                  {view === v.value ? "●" : "○"}
+                </Text>
+                <Text style={styles.text}>{v.label}</Text>
+              </Pressable>
+            ))}
+          </Panel>
+          <Text style={styles.label}>Show</Text>
+          <Panel>
+            {(
               [
-                "Event",
-                () => {
-                  setEditorDay(selected);
-                  setEditor(null);
-                },
-              ],
-            ] as const
-          ).map(([label, act]) => (
-            <Pressable
-              key={label}
-              accessibilityRole="button"
-              accessibilityLabel={`New ${label.toLowerCase()}`}
-              onPress={() => {
-                setCreate(false);
-                act();
-              }}
-              style={{
-                minHeight: touchMin,
-                justifyContent: "center",
-                paddingHorizontal: 15,
-                borderRadius: radius.xl,
-                borderWidth: 1,
-                borderColor: colors.glassBorder,
-                backgroundColor: colors.glassStrong,
-              }}
-            >
-              <Text style={styles.buttonText}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={create ? "Close create menu" : "Create"}
-        onPress={() => setCreate(!create)}
-        style={({ pressed }) => ({
-          position: "absolute",
-          right: 16,
-          bottom: 16,
-          width: 56,
-          height: 56,
-          borderRadius: radius.full,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: colors.accent,
-          opacity: pressed ? 0.8 : 1,
-        })}
-      >
-        <Feather name={create ? "x" : "plus"} size={26} color={colors.ink} />
-      </Pressable>
-      <Sheet visible={drawer} title="Calendar" onClose={() => setDrawer(false)}>
-        <Text style={styles.label}>View</Text>
-        <Panel>
-          {VIEWS.map((v) => (
-            <Pressable
-              key={v.value}
-              accessibilityRole="radio"
-              accessibilityLabel={v.label}
-              accessibilityState={{ checked: view === v.value }}
-              onPress={() => {
-                setView(v.value);
-                setDrawer(false);
-              }}
-              style={{
-                minHeight: touchMin,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-              }}
-            >
-              <Text style={{ width: 20, color: colors.accent }}>
-                {view === v.value ? "●" : "○"}
-              </Text>
-              <Text style={styles.text}>{v.label}</Text>
-            </Pressable>
-          ))}
-        </Panel>
-        <Text style={styles.label}>Show</Text>
-        <Panel>
-          {(
-            [
-              ["events", "Events"],
-              ["tasks", "Tasks"],
-              ["availability", "Availability"],
-            ] as const
-          ).map(([key, label]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="checkbox"
-              accessibilityLabel={label}
-              accessibilityState={{ checked: kinds[key] }}
-              onPress={() => setKinds({ ...kinds, [key]: !kinds[key] })}
-              style={{
-                minHeight: touchMin,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-              }}
-            >
-              <Text style={{ width: 20, color: colors.accent }}>
-                {kinds[key] ? "☑" : "☐"}
-              </Text>
-              <Text style={styles.text}>{label}</Text>
-            </Pressable>
-          ))}
-        </Panel>
-        <Text style={styles.subtitle}>Times in {timezone}</Text>
-      </Sheet>
-      {editor !== undefined && (
-        <EventEditor
-          day={editorDay}
-          selection={editor}
-          onClose={() => setEditor(undefined)}
-          onSaved={changed}
-        />
-      )}
-      {newTask !== null && (
-        <TaskEditor
-          task={null}
-          initialDue={newTask}
-          onClose={() => setNewTask(null)}
-          onSaved={changed}
-        />
-      )}
-      {task && snapshot && (
-        <TaskDetails
-          task={task}
-          snapshot={snapshot}
-          onClose={() => setTask(null)}
-          onChanged={changed}
-        />
-      )}
-    </View>
+                ["events", "Events"],
+                ["tasks", "Tasks"],
+                ["availability", "Availability"],
+              ] as const
+            ).map(([key, label]) => (
+              <Pressable
+                key={key}
+                accessibilityRole="checkbox"
+                accessibilityLabel={label}
+                accessibilityState={{ checked: kinds[key] }}
+                onPress={() => setKinds({ ...kinds, [key]: !kinds[key] })}
+                style={{
+                  minHeight: touchMin,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                }}
+              >
+                <Text style={{ width: 20, color: colors.accent }}>
+                  {kinds[key] ? "☑" : "☐"}
+                </Text>
+                <Text style={styles.text}>{label}</Text>
+              </Pressable>
+            ))}
+          </Panel>
+          <Text style={styles.subtitle}>Times in {timezone}</Text>
+        </Sheet>
+        {editor !== undefined && (
+          <EventEditor
+            day={editorDay}
+            selection={editor}
+            onClose={() => setEditor(undefined)}
+            onSaved={changed}
+          />
+        )}
+        {newTask !== null && (
+          <TaskEditor
+            task={null}
+            initialDue={newTask}
+            onClose={() => setNewTask(null)}
+            onSaved={changed}
+          />
+        )}
+        {task && snapshot && (
+          <TaskDetails
+            task={task}
+            snapshot={snapshot}
+            onClose={() => setTask(null)}
+            onChanged={changed}
+          />
+        )}
+      </View>
+    </Looks.Provider>
   );
 }

@@ -85,7 +85,15 @@ it("Today puts overdue first, then the schedule (events and timed tasks), tasks,
       },
     ],
   });
-  const sections = today(s, DAY, TZ);
+  const morning = Date.parse("2026-11-29T05:00:00Z");
+  const sections = today(s, DAY, TZ, morning);
+  // Once its time has passed, an item leaves Today (Manoj, 2026-11-29).
+  const later = today(s, DAY, TZ, Date.parse("2026-11-29T09:30:00Z"));
+  expect(
+    later
+      .find((x) => x.key === "schedule")!
+      .items.map((i) => (i.kind === "event" ? i.event.id : "task")),
+  ).toEqual(["task"]);
   expect(sections.map((x) => x.key)).toEqual([
     "overdue",
     "schedule",
@@ -171,7 +179,9 @@ it("Now/Next says what is on and how long is left, or what is next and when", ()
     minutes: 25,
   });
   expect(nowNext(s, DAY, TZ, Date.parse("2026-11-29T10:00:00Z"))).toBeNull();
-  expect(today(s, DAY, TZ)[0]).toMatchObject({
+  expect(
+    today(s, DAY, TZ, Date.parse("2026-11-29T06:00:00Z"))[0],
+  ).toMatchObject({
     key: "allday",
     items: [{ kind: "allday", title: "Holiday" }],
   });

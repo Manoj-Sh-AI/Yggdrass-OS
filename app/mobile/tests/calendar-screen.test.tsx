@@ -37,7 +37,9 @@ const mockEvent = {
   timezone: zone,
   version: 1,
 };
-jest.mock("../src/api", () => ({ api: { plan: jest.fn(), time: jest.fn() } }));
+jest.mock("../src/api", () => ({
+  api: { plan: jest.fn(), time: jest.fn(), folders: jest.fn(async () => []) },
+}));
 const mockChanged = jest.fn();
 jest.mock("../src/workspace", () => ({
   useWorkspace: () => ({ timezone: "Europe/Berlin" }),

@@ -98,6 +98,21 @@ def observe_note(db, slug, note):
     ).fetchone()
 
 
+def note_folder(notes, note):
+    """The folder value ("04-learning", "20-yggdras-log", "cross") of a note's area code."""
+    code = str(note.get("area") or "")
+    if not code:
+        return None
+    try:
+        folders = notes.http.call("GET", "folders")
+    except Exception:  # noqa: BLE001 -- no folder list: the item simply has no folder
+        return None
+    match = next(
+        (f for f in folders or [] if f.get("code") == code or f.get("value") == code), None
+    )
+    return match.get("value") if match else None
+
+
 def verified_note(notes, slug):
     note = note_view(notes.http.call("GET", slug_path(slug)), slug)
     if note["slug"] != slug:
@@ -246,6 +261,14 @@ def connections_router(database, notes, session):
             db.execute("SELECT set_config('yggdress.command_id',%s,true)", (str(command.key),))
             kind = command.operation.partition(".")[0]
             body = getattr(command, kind)
+            # An item made from a note takes the note's folder, so it shares its colour with
+            # the note and the graph (Manoj, 2026-11-29). An explicit choice wins.
+            folder = note_folder(notes, verified)
+            unset = (kind == "event" and body.area is None) or (
+                kind == "task" and "area" not in body.model_fields_set
+            )
+            if folder and unset:
+                body = body.model_copy(update={"area": folder})
             if kind in ("task", "event"):
                 created = command_result(
                     db,
