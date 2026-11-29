@@ -45,7 +45,11 @@ def agent_router(store, session, enabled=False, issue="", runtime=lambda: None):
     def reviews(limit: int = Query(default=30, ge=1, le=100)):
         with store.database.connect() as db:
             rows = db.execute(
-                "SELECT id,version,agent_id,payload,created_at FROM app.agent_proposals WHERE state='pending' ORDER BY created_at,id LIMIT %s",
+                # conversation_id: the phone shows each card in the chat that asked (2026-11-29).
+                "SELECT p.id,p.version,p.agent_id,p.payload,p.created_at,r.conversation_id "
+                "FROM app.agent_proposals p LEFT JOIN app.agent_runs a ON a.id=p.run_id "
+                "LEFT JOIN app.chat_requests r ON r.id=a.chat_request_id "
+                "WHERE p.state='pending' ORDER BY p.created_at,p.id LIMIT %s",
                 (limit + 1,),
             ).fetchall()
         for row in rows[:limit]:

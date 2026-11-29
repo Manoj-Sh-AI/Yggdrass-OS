@@ -13,7 +13,7 @@ async function proxy(
     /^chat\/(capabilities|commands|conversations(\/[a-fA-F0-9-]{36}(\/export)?)?|attachments(\/[a-fA-F0-9-]{36})?)$/;
   const temporal = /^application\/time\/commands$/;
   const receivingUi =
-    /^application\/(workflow\/(capabilities|reviews(\/resolve)?)|agents\/(status|reviews(\/resolve)?|executions(\/[a-fA-F0-9-]{36}(\/cancel)?)?)|background(\/cancel)?|work-graph(\/roots)?)$/;
+    /^application\/(workflow\/(capabilities|reviews(\/resolve)?)|agents\/(status|reviews(\/resolve)?|executions(\/[a-fA-F0-9-]{36}(\/cancel)?)?)|background(\/cancel)?|work-graph(\/roots)?|daily-log(\/push)?)$/;
   const calendarContext =
     /^application\/connections\/calendar-context\/(date_item|availability)\/[a-fA-F0-9-]{36}$/;
   // Yggdras: requests, approval cards, Undo, feedback, events, devices, connector and skill

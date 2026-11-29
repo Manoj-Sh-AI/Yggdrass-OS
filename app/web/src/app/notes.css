@@ -839,3 +839,15 @@
   padding: calc(var(--spacing) * 1) calc(var(--spacing) * 3)
     calc(var(--spacing) * 2);
 }
+/* Import .md preview (2026-11-29): the file's first lines, as written. */
+.import-preview {
+  max-height: calc(var(--spacing) * 40);
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: calc(var(--spacing) * 3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}

@@ -21,6 +21,7 @@ from .planning_models import (
     ExecutionInput,
     FocusSwitchInput,
     GroupInput,
+    OutcomeInput,
     RoutineInput,
     SplitInput,
     TaskInput,
@@ -563,6 +564,8 @@ def command_result(db, command: Command):
                 if not body.title:
                     raise HTTPException(422, "An event title is required.")
                 values.update({"title": body.title, "description": body.description})
+                if body.area is not None:
+                    values["area"] = body.area
             result = (
                 update(db, table, row["id"], values)
                 if row
@@ -580,6 +583,15 @@ def command_result(db, command: Command):
                 (result["task_id"],),
             )
         return {"id": result["id"], "version": result["version"]}
+    if op == "outcome.record":
+        # The calendar's Completed / Not done for a past item: the same audit trail the calls
+        # write (item_outcomes), so the daily log and journal see it (2026-11-29).
+        from . import call_outcomes
+
+        body = OutcomeInput.model_validate(data)
+        call_outcomes.record(db, body.item_kind, body.item_id, body.occurrence, body.outcome,
+                             "follow_up", note="marked in the calendar")  # fmt: skip
+        return {"recorded": body.outcome}
     if op == "daily.save":
         body = DailyInput.model_validate(data)
         previous = db.execute(
@@ -675,6 +687,15 @@ def snapshot(db, body: DateRange):
             "events": db.execute(
                 "SELECT * FROM app.calendar_events WHERE NOT cancelled AND starts_at<%s AND ends_at>%s ORDER BY starts_at,id",
                 (end, start),
+            ).fetchall(),
+            "outcomes": db.execute(
+                "SELECT DISTINCT ON (item_kind,item_id,occurrence) item_kind,item_id,occurrence,outcome "
+                # Only Manoj's own answers (by voice or in the calendar): the automatic
+                # slot_end / after_retries marks must not hide a past item's yellow (2026-11-29).
+                "FROM app.item_outcomes WHERE occurrence BETWEEN %s AND %s "
+                "AND decided_by IN ('voice','follow_up') "
+                "ORDER BY item_kind,item_id,occurrence,at DESC",
+                (body.start, body.end),
             ).fetchall(),
             "date_items": db.execute(
                 "SELECT * FROM app.calendar_date_items WHERE NOT cancelled AND starts_on<=%s AND ends_before>%s ORDER BY starts_on,id LIMIT 1001",

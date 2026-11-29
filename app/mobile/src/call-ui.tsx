@@ -4,15 +4,30 @@ import { AppState, Linking, Switch, Text, View } from "react-native";
 import {
   callApi,
   callCommand,
+  isStartCall,
   type Call,
   type CallPreferences,
   type CallSnapshot,
 } from "./call-api";
 import { VoiceTransport, type Access } from "./voice-transport";
-import { Button, ErrorText, Field, Page, Panel, Sheet, styles } from "./ui";
+import {
+  Button,
+  ErrorText,
+  Field,
+  Page,
+  Panel,
+  Sheet,
+  colors,
+  styles,
+} from "./ui";
 import { VoiceReviews } from "./voice-reviews";
 import { CallScreen } from "./call-screen";
-import { MobileError, onSessionExpired, onSessionChanged, session } from "./api";
+import {
+  MobileError,
+  onSessionExpired,
+  onSessionChanged,
+  session,
+} from "./api";
 import { ringer } from "./calls";
 
 type Context = {
@@ -38,6 +53,33 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
+  // Start / Remove from the call screen (2026-11-29): what the tap did, and a two-tap
+  // guard on Remove (it deletes the event and has no undo).
+  const [outcome, setOutcome] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const [removeArmed, setRemoveArmed] = useState<string | null>(null);
+  // Development builds only: yggdras://design/call-incoming or .../call-active opens the
+  // call screen with sample data, for design review without a live call (2026-11-29).
+  const [preview, setPreview] = useState<"incoming" | "active" | null>(null);
+  const [previewOutcome, setPreviewOutcome] = useState<string | undefined>();
+  useEffect(() => {
+    if (!__DEV__) return;
+    const open = (url: string | null) => {
+      const m = url?.match(/^yggdras:\/\/design\/call-(incoming|active)$/);
+      if (m) {
+        setPreviewOutcome(undefined);
+        setPreview(m[1] as "incoming" | "active");
+      }
+    };
+    const sub = Linking.addEventListener("url", (e) => open(e.url));
+    return () => sub.remove();
+  }, []);
+  useEffect(() => {
+    if (!removeArmed) return;
+    const timer = setTimeout(() => setRemoveArmed(null), 4000);
+    return () => clearTimeout(timer);
+  }, [removeArmed]);
   const transport = useRef(new VoiceTransport());
   const live = useRef(true);
   // When the open call was answered, for the call screen's timer.
@@ -251,7 +293,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       </Sheet>
       <CallScreen
         visible={!!ringing}
-        heading="INCOMING CALL"
+        heading="Incoming call"
         reason={
           ringing?.simulated
             ? "Silent simulation · no live voice"
@@ -262,8 +304,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
         controls={[
           {
             label: "Decline",
-            glyph: "✕",
-            tone: "end",
+            icon: "phone-off",
+            tone: "plain",
             onPress: () =>
               void callCommand(`/${ringing!.id}/decline`)
                 .then(() => ringer.stop(ringing!.id))
@@ -271,8 +313,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: "Answer",
-            glyph: "✓",
-            tone: "answer",
+            icon: "phone",
+            tone: "accept",
             disabled: busy,
             onPress: () => void join(`/${ringing!.id}/answer`),
           },
@@ -280,7 +322,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       />
       <CallScreen
         visible={!ringing && !!active && active.state === "answered"}
-        heading="CALL"
+        heading="On call"
         reason={active?.reason || "Yggdras"}
         status={
           state === "simulated"
@@ -289,10 +331,54 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
         since={answeredAt.current ?? undefined}
         error={error}
+        outcome={active && outcome?.id === active.id ? outcome.text : undefined}
+        actions={
+          active && isStartCall(active.reason)
+            ? [
+                {
+                  label: "Start",
+                  icon: "play",
+                  primary: true,
+                  onPress: () =>
+                    void callCommand<ReminderResult>(`/${active.id}/reminder`, {
+                      action: "start",
+                    })
+                      .then((r) =>
+                        setOutcome({
+                          id: active.id,
+                          text: r.started === false ? "Noted" : "Started",
+                        }),
+                      )
+                      .catch((e) => setError(e.message)),
+                },
+                {
+                  label:
+                    removeArmed === active.id
+                      ? "Tap again to remove"
+                      : "Remove",
+                  icon: "trash-2",
+                  onPress: () => {
+                    if (removeArmed !== active.id)
+                      return setRemoveArmed(active.id);
+                    setRemoveArmed(null);
+                    void callCommand<ReminderResult>(`/${active.id}/reminder`, {
+                      action: "remove",
+                    })
+                      .then((r) =>
+                        r.removed === false
+                          ? setError(r.note || "It could not be removed.")
+                          : setOutcome({ id: active.id, text: "Removed" }),
+                      )
+                      .catch((e) => setError(e.message));
+                  },
+                },
+              ]
+            : []
+        }
         controls={[
           {
             label: muted ? "Unmute" : "Mute",
-            glyph: "⦸",
+            icon: muted ? "mic-off" : "mic",
             active: muted,
             disabled: state === "simulated",
             onPress: () =>
@@ -303,7 +389,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: speaker ? "Speaker" : "Earpiece",
-            glyph: ")))",
+            icon: speaker ? "volume-2" : "phone",
             active: speaker,
             disabled: state === "simulated",
             onPress: () =>
@@ -314,12 +400,72 @@ export function CallProvider({ children }: { children: ReactNode }) {
           },
           {
             label: "End",
-            glyph: "✕",
+            icon: "phone-off",
             tone: "end",
             onPress: () => void end(),
           },
         ]}
       />
+      {__DEV__ && preview && (
+        <CallScreen
+          visible
+          heading={preview === "incoming" ? "Incoming call" : "On call"}
+          reason="Swim session · starts 09:30"
+          status={preview === "incoming" ? "Ringing" : "Listening"}
+          since={preview === "active" ? Date.now() - 42000 : undefined}
+          outcome={previewOutcome}
+          actions={
+            preview === "active"
+              ? [
+                  {
+                    label: "Start",
+                    icon: "play",
+                    primary: true,
+                    onPress: () => setPreviewOutcome("Started"),
+                  },
+                  {
+                    label:
+                      removeArmed === "preview"
+                        ? "Tap again to remove"
+                        : "Remove",
+                    icon: "trash-2",
+                    onPress: () =>
+                      removeArmed === "preview"
+                        ? setPreviewOutcome("Removed")
+                        : setRemoveArmed("preview"),
+                  },
+                ]
+              : []
+          }
+          controls={
+            preview === "incoming"
+              ? [
+                  {
+                    label: "Decline",
+                    icon: "phone-off",
+                    tone: "plain",
+                    onPress: () => setPreview(null),
+                  },
+                  {
+                    label: "Answer",
+                    icon: "phone",
+                    tone: "accept",
+                    onPress: () => setPreview("active"),
+                  },
+                ]
+              : [
+                  { label: "Mute", icon: "mic", onPress: () => {} },
+                  { label: "Earpiece", icon: "phone", onPress: () => {} },
+                  {
+                    label: "End",
+                    icon: "phone-off",
+                    tone: "end",
+                    onPress: () => setPreview(null),
+                  },
+                ]
+          }
+        />
+      )}
     </Context.Provider>
   );
 }
@@ -330,6 +476,10 @@ export function Calls() {
   const [localError, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [snooze, setSnooze] = useState("5");
+  const [ringing, setRinging] = useState<boolean | null>(null);
+  useEffect(() => {
+    void ringer.enabled().then(setRinging);
+  }, []);
   useEffect(() => {
     void callApi
       .preferences()
@@ -376,25 +526,39 @@ export function Calls() {
       <Panel>
         <Text style={styles.text}>This phone</Text>
         <SessionNotice expiresAt={session()?.expires_at} />
-        <Button
-          title="Enable incoming calls"
-          disabled={!snapshot?.capabilities.push_ready}
-          onPress={() =>
-            void ringer
-              .register()
-              .then(() => setSaved("Phone registered for incoming calls."))
-              .catch((e) => setError(e.message))
-          }
-        />
-        <Button
-          title="Disable incoming calls"
-          onPress={() =>
-            void ringer
-              .disable()
-              .then(() => setSaved("Incoming calls disabled on this phone."))
-              .catch((e) => setError(e.message))
-          }
-        />
+        {/* One switch, as in iOS Settings, instead of separate Enable and Disable buttons. */}
+        <View
+          style={[
+            styles.row,
+            { justifyContent: "space-between", flexWrap: "nowrap" },
+          ]}
+        >
+          <Text style={[styles.text, { flex: 1 }]}>
+            Ring this phone for calls
+          </Text>
+          <Switch
+            accessibilityLabel="Ring this phone for calls"
+            value={ringing === true}
+            disabled={
+              ringing === null ||
+              (!ringing && !snapshot?.capabilities.push_ready)
+            }
+            trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+            thumbColor={colors.text}
+            onValueChange={(on) =>
+              void (on ? ringer.register() : ringer.disable())
+                .then(() => {
+                  setRinging(on);
+                  setSaved(
+                    on
+                      ? "This phone will ring for calls."
+                      : "This phone will not ring.",
+                  );
+                })
+                .catch((e) => setError(e.message))
+            }
+          />
+        </View>
         <Button
           title="Android call display settings"
           onPress={() => ringer.fullScreenSettings()}
@@ -424,6 +588,8 @@ export function Calls() {
               </Text>
               <Switch
                 accessibilityLabel={key}
+                trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+                thumbColor={colors.text}
                 value={preferences[key]}
                 onValueChange={(v) =>
                   setPreferences((p) => p && { ...p, [key]: v })
@@ -538,10 +704,11 @@ export function SessionNotice({
 }) {
   const at = expiresAt ? Date.parse(expiresAt) : NaN;
   if (!Number.isFinite(at)) return null;
-  const when = new Date(at).toLocaleString(undefined, {
+  const when = new Date(at).toLocaleString("en-GB", {
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
     day: "numeric",
     month: "short",
   });
@@ -553,3 +720,5 @@ export function SessionNotice({
     </Text>
   );
 }
+
+type ReminderResult = { started?: boolean; removed?: boolean; note?: string };

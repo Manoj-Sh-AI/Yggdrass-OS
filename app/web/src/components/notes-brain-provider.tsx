@@ -16,6 +16,7 @@ import { draftRepository } from "@/lib/development-drafts";
 import type { BrainNote } from "@/lib/brain-adapter";
 import {
   blankNote,
+  importMarkdown,
   BRAIN_DRAFT_PREFIX,
   linkText,
   notesApi,
@@ -40,6 +41,12 @@ type NotesContext = Omit<App, "brainMode"> & {
   searchResultIds: string[] | null;
   /** Free folders (Manoj, 2026-11-28); only with live Brain notes. */
   addFolder?: (name: string) => Promise<boolean>;
+  /** Add a Markdown file to the brain, into the folder chosen (a shelf id). */
+  importFile?: (
+    raw: string,
+    fileName: string,
+    shelfId: string,
+  ) => Promise<boolean>;
   previewFolderDelete?: (id: string) => Promise<FolderPreview>;
   deleteFolder?: (id: string) => Promise<boolean>;
 };
@@ -360,6 +367,20 @@ export function NotesBrainProvider({
     createNote,
     replaceNote,
     registerNoteGuard,
+    importFile: async (raw, fileName, shelfId) => {
+      try {
+        const area = folderOf(folders, shelfId)?.value ?? "cross";
+        const imported = importMarkdown(raw, fileName, area);
+        await notesApi.importNote(imported);
+        await searchBrain("");
+        await loadFolders();
+        app.toast(`Added ${imported.title} to your brain`);
+        return true;
+      } catch (e) {
+        report(e);
+        return false;
+      }
+    },
     addFolder: async (name) => {
       try {
         const out = await notesApi.addFolder(name);

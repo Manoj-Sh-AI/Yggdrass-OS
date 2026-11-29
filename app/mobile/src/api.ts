@@ -60,9 +60,7 @@ export function validOrigin(value: string, allowLoopback = DEV_USB) {
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
     )
   )
-    throw new Error(
-      "Use your application’s HTTPS address.",
-    );
+    throw new Error("Use your application’s HTTPS address.");
   return url.origin;
 }
 export function session() {
@@ -186,7 +184,47 @@ export async function command<T = unknown>(
   pending.delete(fingerprint);
   return result;
 }
+/** A change Yggdras proposed in chat, waiting for Manoj (agent_proposals, 2026-11-29). */
+export type Review = {
+  id: string;
+  version: number;
+  agent_id: string;
+  conversation_id?: string | null;
+  payload: {
+    operation: string;
+    data: Record<string, unknown>;
+    explanation: string;
+  };
+  current?: Record<string, unknown> | null;
+  blocked?: string;
+};
+/** Yggdras's daily log, built by code (2026-11-29); written only on Push to brain. */
+export type DailyLog = {
+  slug: string;
+  title: string;
+  summary: string;
+  facts: string[];
+};
+/** A Notes folder (a Brain area); its colour comes from folder-colors (2026-11-29). */
+export type Folder = {
+  code: string;
+  value: string;
+  name: string;
+  notes: number;
+  own: boolean;
+};
 export const api = {
+  folders: () =>
+    request<{ folders: Folder[] }>("notes/folders").then((r) => r.folders),
+  dailyLog: (day: string, timezone: string) =>
+    request<DailyLog>(
+      `application/daily-log?${new URLSearchParams({ day, timezone })}`,
+    ),
+  pushDailyLog: (day: string, timezone: string) =>
+    request<{ pushed: boolean; slug: string }>("application/daily-log/push", {
+      method: "POST",
+      body: JSON.stringify({ day, timezone }),
+    }),
   planning: (
     start: string,
     end: string,
@@ -223,6 +261,7 @@ export const api = {
         id: string;
         version: number;
         agent_id: string;
+        conversation_id?: string | null;
         blocked: string;
         current: Record<string, unknown> | null;
         payload: {

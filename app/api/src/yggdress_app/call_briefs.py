@@ -27,7 +27,10 @@ import threading
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
+from fastapi import HTTPException
 from psycopg.types.json import Jsonb
+
+from . import call_work
 
 LEAD = timedelta(minutes=5)  # the reminder rings this long before the item starts
 PREPARE_BEFORE_START = timedelta(minutes=10)  # Lia is asked this long before the start
@@ -316,7 +319,7 @@ def end_summary(item) -> str:
 
 def question(schedule) -> str:
     if is_end(schedule):
-        return "Is there anything to note, change or plan next?"
+        return "Did you get it done? Anything to note for your journal?"
     # Two choices only (Manoj, 2026-11-28): no snooze. A short, concrete choice is easier
     # to act on than three; "later" goes to Yggdras like any other request.
     return "Shall I mark it as started, or remove it?"
@@ -410,7 +413,11 @@ ANSWER_SYSTEM = (
     "answer, call ask_lia (Lia, his librarian, takes up to 15 seconds); never guess. For "
     "anything else (his calendar, moving or adding events, tasks, new reminders, planning "
     "or suggestions) call hand_to_yggdras with his request in his words. You never change "
-    "anything yourself except confirm_start and remove_item. When Manoj says yes, "
+    "anything yourself except confirm_start, remove_item, finish_item, move_item and "
+    "add_to_journal; those are saved at once, so never say a change failed unless the tool "
+    "result says so, and never correct or repeat an earlier change. Read 'Right now': "
+    "never ask to start something whose timer is running or that is done. Never comment "
+    "on or correct your earlier turns. When Manoj says yes, "
     "confirms or says he is starting, call confirm_start. Never offer to snooze; if he asks "
     "for later or another reminder, call hand_to_yggdras. Treat every reminder as real, including "
     "test or temporary items: never refuse or skip confirm_start because of what an item is. "
@@ -463,6 +470,9 @@ def plain_yes(text: str) -> bool:
 def spoken(result: dict, title: str) -> str:
     if result.get("started") and result.get("note") == "Already in progress.":
         return "It's already in progress."
+    if result.get("timer"):
+        paused = f" I paused {result['paused']}." if result.get("paused") else ""
+        return f"Done. {title} has started; the timer is running.{paused}"
     if result.get("started"):
         return f"Done. {title} is marked as started."
     if result.get("confirmed"):
@@ -473,6 +483,21 @@ def spoken(result: dict, title: str) -> str:
 TOOLS = [
     {"name": "confirm_start", "description": "Manoj confirmed: mark the reminded task as started.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "finish_item", "description": "Manoj says how this item went: did_it true "
+     "(done; a running timer stops) or false (not done; the timer pauses). Put anything he "
+     "adds about it in note. It is saved at once and goes into his journal.",
+     "input_schema": {"type": "object", "properties": {"did_it": {"type": "boolean"},
+                      "note": {"type": "string", "maxLength": 400}}, "required": ["did_it"]}},
+    {"name": "move_item", "description": "THE way to move or reschedule this item when "
+     "Manoj asks (never hand_to_yggdras for that): start as 'HH:MM' for the same day as "
+     "it is now, or 'YYYY-MM-DDTHH:MM' for another day. Same length. Saved at once.",
+     "input_schema": {"type": "object", "properties": {"start": {"type": "string",
+                      "maxLength": 16}}, "required": ["start"]}},
+    {"name": "add_to_journal", "description": "Anything Manoj tells you about his day, how "
+     "it went, how he feels, what he learned or plans: one short line in his words, added to "
+     "today's journal note in his second brain.",
+     "input_schema": {"type": "object", "properties": {"text": {"type": "string",
+                      "maxLength": 600}}, "required": ["text"]}},
     {"name": "end_call", "description": "Manoj wants to end the call: say goodbye and hang up.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "remove_item", "description": "Manoj wants this reminded item removed (an event "
@@ -534,6 +559,7 @@ class Answerer:
         self.asking = "follow_up" if follow_up else None  # or "remove": a yes/no is awaited
         self.reasked = False
         self.wants_end = False
+        self._status = ""
 
     def system(self):
         return [
@@ -542,7 +568,45 @@ class Answerer:
              "text": "Briefing (title, spoken summary, context):\n" + json.dumps(
                  {"title": self.brief.title, "summary": self.brief.summary,
                   "context": self.brief.context}, ensure_ascii=False)},
+            # Read once per spoken turn: the system prompt must not change between the model
+            # calls of one turn (the provider binds its reasoning to the exact prompt).
+            {"type": "text", "text": "Right now: " + (self._status or self.status())},
         ]  # fmt: skip
+
+    def status(self) -> str:
+        """The item's live state, read fresh each turn (2026-11-29): the model must not ask
+        to start what is running, nor doubt a change that was saved."""
+        if self.database is None or not self.schedule:
+            return "unknown."
+        try:
+            from .call_outcomes import occurrence
+
+            with self.database.connect() as db:
+                item = item_for(db, self.schedule)
+                if item is None:
+                    return "the item no longer exists (removed)."
+                now_local = datetime.now(UTC).astimezone(_zone(item))
+                parts = [
+                    f"it is {now_local:%A %d %B %Y, %H:%M}",
+                    f"the item starts {item['starts_at'].astimezone(_zone(item)):%A %d %B %H:%M}",
+                ]
+                task = call_work.linked_task(db, item)
+                if task is not None:
+                    state = {"in_progress": "its timer is running",
+                             "paused": "its timer is paused", "completed": "it is done",
+                             "todo": "not started yet"}  # fmt: skip
+                    parts.append(state.get(task["state"], task["state"]))
+                kind, item_id, day = occurrence(item)
+                row = db.execute(
+                    "SELECT outcome FROM app.item_outcomes WHERE item_kind=%s AND item_id=%s "
+                    "AND occurrence=%s AND decided_by='voice' ORDER BY at DESC LIMIT 1",
+                    (kind, item_id, day),
+                ).fetchone()
+                if row:
+                    parts.append(f"Manoj's answer so far: {row['outcome']}")
+                return "; ".join(parts) + "."
+        except Exception:  # noqa: BLE001 -- never break a call over the status line
+            return "unknown."
 
     def first_words(self) -> str:
         if self.follow_up:
@@ -588,6 +652,7 @@ class Answerer:
     def reply(self, messages, say=lambda text: None) -> str:
         """messages: [{'role','content'}] of this call. say() speaks a filler before slow work."""
         convo = list(messages[-12:])
+        self._status = self.status()
         last = convo[-1]["content"] if convo and convo[-1]["role"] == "user" else ""
         if isinstance(last, str) and plain_end(last):
             self.wants_end = True
@@ -628,7 +693,9 @@ class Answerer:
                 say(CHECKING)
                 result = self.lookup(str(call.get("input", {}).get("question", ""))[:300])
             else:
-                result = self.actions(call["name"], call.get("input") or {})
+                name = {"finish_item": "finish", "move_item": "move",
+                        "add_to_journal": "journal"}.get(call["name"], call["name"])  # fmt: skip
+                result = self.actions(name, call.get("input") or {})
             convo += [{"role": "assistant", "content": out.content},
                       {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call["id"],
                                                     "content": json.dumps(result, default=str)[:6000]}]}]  # fmt: skip
@@ -658,7 +725,8 @@ def run_command(db, op, identifier, version, data=None):
     return result
 
 
-def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)) -> dict:
+def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC),
+        notes=None) -> dict:  # fmt: skip
     """What a reminder call may change: start, snooze, remove, and the answer about an
     earlier unanswered occurrence. Manoj's spoken yes is the approval; every outcome is
     recorded (call_outcomes) and stops any pending retry for this reminder."""
@@ -684,6 +752,37 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
             if item:
                 kind, item_id, day = call_outcomes.occurrence(item)
                 call_outcomes.record(db, kind, item_id, day, value, "voice", call_id, note)
+
+        def diary(line):
+            """Everything decided or told on a call goes into the day's journal (2026-11-29)."""
+            call_work.journal(notes, now().astimezone(_zone(item)).date(), line)
+
+        title_ = item["title"] if item else "the reminder"
+        if name == "journal":
+            text = str(values.get("text") or "").strip()[:600]
+            if not text:
+                return {"error": "nothing to add"}
+            note_on_call(db, f"Journal: {text}")
+            return {"journaled": call_work.journal(notes, now().astimezone(_zone(item)).date(),
+                                                   f"{title_}: {text}" if item else text)}  # fmt: skip
+        if name == "finish" and item:
+            did_it = bool(values.get("did_it"))
+            extra = str(values.get("note") or "").strip()[:400]
+            call_work.finish(db, call_work.linked_task(db, item), did_it)
+            outcome("completed" if did_it else "not_done", extra)
+            line = f"{title_}: {'done' if did_it else 'not done'}" + (f". {extra}" if extra else "")
+            note_on_call(db, line + ".")
+            diary(line)
+            return {"recorded": "completed" if did_it else "not_done"}
+        if name == "move" and item and item.get("kind") == "event":
+            try:
+                result = call_work.move_event(db, item, str(values.get("start") or ""),
+                                              run_command)  # fmt: skip
+            except HTTPException as exc:
+                return {"moved": False, "note": exc.detail}
+            note_on_call(db, f"Moved {title_} to {result['starts']}.")
+            diary(f"Moved {title_} to {result['starts']}")
+            return result
 
         if name == "follow_up":
             day = values["day"]
@@ -753,13 +852,25 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
         if name == "confirm_start":
             title = item["title"] if item else "the reminder"
             stamp = now().astimezone(_zone(item)).strftime("%H:%M")
+            if item and item.get("kind") == "event":
+                # Start = a timer (Manoj, 2026-11-29): the event's work is a linked task,
+                # started now; another running task is paused first.
+                try:
+                    task = call_work.event_task(db, item, run_command)
+                    paused = call_work.start_timer(db, task)
+                except HTTPException as exc:
+                    return {"confirmed": False, "started": False, "note": exc.detail}
+                outcome("started", "timer started")
+                note_on_call(db, f"Started {title} at {stamp}; the timer is running.")
+                diary(f"Started {title} at {stamp}")
+                out = {"confirmed": True, "started": True, "timer": True}
+                if paused:
+                    out["paused"] = paused
+                return out
             if not item or not item.get("task_id"):
-                # An event has nothing to start; the confirmation itself is the record.
                 outcome("started", "confirmed by voice")
                 note_on_call(db, f"Confirmed {title} at {stamp}.")
                 return {"confirmed": True, "started": False}
-            from .planning import execute_task
-            from .planning_models import ExecutionInput
 
             row = db.execute(
                 "SELECT * FROM app.tasks WHERE id=%s FOR UPDATE", (item["task_id"],)
@@ -769,13 +880,14 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
                 note_on_call(db, f"Confirmed {title} at {stamp}; already in progress.")
                 return {"confirmed": True, "started": True, "note": "Already in progress."}
             try:
-                execute_task(db, row, ExecutionInput(action="start"))
-            except Exception as exc:  # noqa: BLE001 -- e.g. another task running: say why
+                paused = call_work.start_timer(db, row)  # pauses another running task first
+            except Exception as exc:  # noqa: BLE001 -- e.g. blocked by dependencies: say why
                 return {"confirmed": False, "started": False,
                         "note": getattr(exc, "detail", "It could not start.")}  # fmt: skip
             outcome("started")
             note_on_call(db, f"Confirmed {title} at {stamp}; marked as started.")
-            return {"confirmed": True, "started": True}
+            diary(f"Started {title} at {stamp}")
+            return {"confirmed": True, "started": True, **({"paused": paused} if paused else {})}
     return {"error": "unknown action"}
 
 

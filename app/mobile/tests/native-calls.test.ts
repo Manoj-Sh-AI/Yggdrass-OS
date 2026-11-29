@@ -1,3 +1,4 @@
+import { isStartCall } from "../src/call-api";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -24,4 +25,12 @@ it("vibrates on vibrate mode; only silent mode and Do Not Disturb keep it quiet"
   expect(source).not.toContain("if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return");
   expect(source).toContain("if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {");
   expect(source).toContain("setBypassDnd(false)");
+});
+
+
+it("shows Start and Remove only on a call about something starting", () => {
+  expect(isStartCall("Swim session · starts 09:30")).toBe(true);
+  expect(isStartCall("Swim session · ends 10:15")).toBe(false);
+  expect(isStartCall("Yggdras check-in")).toBe(false);
+  expect(isStartCall(undefined)).toBe(false);
 });

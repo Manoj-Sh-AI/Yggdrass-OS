@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+import { Feather } from "@expo/vector-icons";
 import {
   ActivityIndicator,
   Modal,
@@ -12,97 +13,97 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Scenery } from "./scenery";
+import {
+  color,
+  heading,
+  radius,
+  space,
+  text,
+  touchMin,
+  weight,
+} from "./tokens";
 
-/** Open-air tokens, kept in step with web/src/app/open-air.css. */
+/** The phone's palette, from the shared token layer (src/tokens.ts mirrors the web). */
 export const colors = {
-  bg: "#232b2d",
-  glass: "rgba(32, 34, 35, 0.84)",
-  glassStrong: "#293334",
-  glassBorder: "rgba(238, 242, 229, 0.22)",
-  line: "rgba(230, 238, 226, 0.12)",
-  control: "#263132",
-  controlBorder: "rgba(194, 207, 195, 0.3)",
-  buttonFill: "rgba(255, 255, 255, 0.03)",
-  buttonBorder: "rgba(200, 211, 198, 0.35)",
-  text: "#f6f5ed",
-  muted: "#cbd2cc",
-  faint: "#bec8c0",
-  accent: "#dce2cf",
-  ink: "#29342c",
-  error: "#ffb4ae",
-};
-const headingShadow = {
-  textShadowColor: "rgba(20, 41, 44, 0.6)",
-  textShadowOffset: { width: 0, height: 2 },
-  textShadowRadius: 14,
+  bg: color.bg,
+  glass: color.glass,
+  glassStrong: color.surfaceLow,
+  glassBorder: color.glassBorder,
+  line: color.hairline,
+  control: color.control,
+  controlBorder: color.controlBorder,
+  buttonFill: color.buttonFill,
+  buttonBorder: color.buttonBorder,
+  text: color.text,
+  muted: color.muted,
+  faint: color.faint,
+  accent: color.accent,
+  ink: color.accentInk,
+  error: color.danger,
 };
 export const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   screen: { flex: 1, backgroundColor: "transparent" },
-  content: { padding: 16, paddingTop: 20, paddingBottom: 32, gap: 14 },
+  content: {
+    padding: space(4),
+    paddingTop: space(5),
+    paddingBottom: space(8),
+    gap: space(3),
+  },
   title: {
-    fontSize: 29,
-    fontWeight: "400",
+    ...text["2xl"],
+    fontWeight: weight.normal,
     color: colors.text,
-    letterSpacing: -1.1,
-    ...headingShadow,
+    ...heading,
   },
-  subtitle: {
-    fontSize: 14,
-    color: colors.muted,
-    lineHeight: 21,
-  },
-  text: { fontSize: 15, color: colors.text, lineHeight: 24 },
+  subtitle: { ...text.sm, color: colors.muted },
+  text: { ...text.base, color: colors.text },
   label: {
-    fontSize: 12,
-    fontWeight: "500",
+    ...text.xs,
+    fontWeight: weight.medium,
     color: colors.muted,
-    marginBottom: 6,
-    letterSpacing: 0.2,
+    marginBottom: space(1.5),
   },
   panel: {
     backgroundColor: colors.glass,
     borderColor: colors.glassBorder,
     borderWidth: 1,
-    borderRadius: 18,
-    padding: 18,
-    gap: 10,
-    shadowColor: "#102024",
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 0,
+    borderRadius: radius.xl,
+    padding: space(4),
+    gap: space(3),
   },
   input: {
     backgroundColor: colors.control,
     borderWidth: 1,
     borderColor: colors.controlBorder,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    borderRadius: radius.xl,
+    paddingHorizontal: space(3.5),
+    paddingVertical: space(2.75),
     color: colors.text,
-    fontSize: 15,
-    minHeight: 46,
+    ...text.base,
+    minHeight: touchMin,
   },
   row: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: 8,
+    gap: space(2),
   },
   button: {
-    minHeight: 44,
-    borderRadius: 12,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
+    minHeight: touchMin,
+    borderRadius: radius.xl,
+    paddingHorizontal: space(4),
+    paddingVertical: space(2.75),
+    flexDirection: "row",
+    gap: space(2),
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.buttonBorder,
     backgroundColor: colors.buttonFill,
   },
-  buttonText: { fontSize: 14, fontWeight: "500", color: colors.text },
-  error: { color: colors.error, fontSize: 14, lineHeight: 21 },
+  buttonText: { ...text.sm, fontWeight: weight.medium, color: colors.text },
+  error: { ...text.sm, color: colors.error },
 });
 export function Button({
   title,
@@ -110,8 +111,11 @@ export function Button({
   disabled = false,
   primary = false,
   accessibilityLabel,
+  icon,
 }: {
   title: string;
+  /** A Feather icon before the label (Apple: icon + word, never colour alone). */
+  icon?: ComponentProps<typeof Feather>["name"];
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;
@@ -128,12 +132,19 @@ export function Button({
         styles.button,
         primary && {
           backgroundColor: colors.accent,
-          borderColor: "#ecf0df",
+          borderColor: color.accentEdge,
         },
         pressed && !disabled && { transform: [{ scale: 0.98 }], opacity: 0.85 },
         disabled && { opacity: 0.45 },
       ]}
     >
+      {icon && (
+        <Feather
+          name={icon}
+          size={16}
+          color={primary ? colors.ink : colors.text}
+        />
+      )}
       <Text style={[styles.buttonText, primary && { color: colors.ink }]}>
         {title}
       </Text>

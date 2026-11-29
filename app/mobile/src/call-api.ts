@@ -74,3 +74,7 @@ export const callApi = {
     return result;
   },
 };
+/** A call about something starting ("Swim session · starts 09:30") can Start or Remove it. */
+export function isStartCall(reason?: string) {
+  return /· starts \d{2}:\d{2}$/.test(reason || "");
+}

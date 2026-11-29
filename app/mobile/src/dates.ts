@@ -34,10 +34,12 @@ export function shiftMonth(month: string, offset: number) {
   return dayKey(d).slice(0, 7);
 }
 export function clock(instant: string, timezone: string) {
-  return new Date(instant).toLocaleTimeString([], {
+  // 24-hour everywhere ("09:30"), as the calls say it (design pass 2, 2026-11-29).
+  return new Date(instant).toLocaleTimeString("en-GB", {
     timeZone: timezone,
     hour: "2-digit",
     minute: "2-digit",
+    hourCycle: "h23",
   });
 }
 

@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { asFolder } from "./folder-colors";
+import { FolderPicker } from "./folder-picker";
 import { Alert, FlatList, Text, View } from "react-native";
 import { api } from "./api";
 import {
@@ -57,6 +59,8 @@ export function TaskEditor({
     task?.deadline_at ? wallClock(task.deadline_at, zone) : "",
   );
   const [minutes, setMinutes] = useState(String(task?.estimated_minutes || 30));
+  // The folder (its colour in lists and the graph); old tasks' words like "work" mean none.
+  const [folder, setFolder] = useState(asFolder(task?.area));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save() {
@@ -69,7 +73,7 @@ export function TaskEditor({
         title,
         objective: task?.objective || goal,
         description,
-        area: task?.area || "work",
+        area: folder,
         due_date: due || null,
         estimated_minutes: Number(minutes),
         timezone: task?.timezone || timezone,
@@ -111,6 +115,7 @@ export function TaskEditor({
         onChangeText={setTitle}
         maxLength={180}
       />
+      <FolderPicker value={folder} onChange={setFolder} />
       {task ? (
         <Panel>
           <Text style={styles.label}>Original goal · preserved</Text>

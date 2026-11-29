@@ -38,6 +38,7 @@ jest.mock("../src/calls", () => ({
   ringer: {
     listen: jest.fn(() => jest.fn()),
     stop: jest.fn().mockResolvedValue(undefined),
+    enabled: jest.fn(async () => false),
     register: jest.fn(),
     disable: jest.fn(),
     fullScreenSettings: jest.fn(),

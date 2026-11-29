@@ -62,6 +62,14 @@ class Device(Model):
     label: str = Field(default="Android phone", max_length=100)
 
 
+class ReminderAction(Model):
+    """A tap on the call screen (Manoj, 2026-11-29): the same Start or Remove as saying it."""
+
+    key: UUID
+    device: str | None = Field(default=None, max_length=100)
+    action: str = Field(pattern="^(start|remove)$")
+
+
 class Review(Model):
     key: UUID
     version: int = Field(ge=1)
@@ -420,7 +428,7 @@ class CallService:
         row = db.execute(
             "INSERT INTO app.calls(id,room,direction,reason,state,ended_at,expires_at,simulated) "
             "VALUES (%s,%s,'outbound',%s,'missed',%s,%s,%s) RETURNING *",
-            (uuid4(), "missed-" + uuid4().hex, ("Missed " + self.reason(db, schedule))[:300],
+            (uuid4(), "missed-" + uuid4().hex, ("Missed call · " + self.reason(db, schedule))[:300],
              self.now(), self.now(), self.mode == "simulated"),
         ).fetchone()  # fmt: skip
         self.event(db, row)
@@ -428,10 +436,17 @@ class CallService:
 
     def reason(self, db, schedule):
         """What the ringing screen says. Shown only to signed-in clients; pushes stay generic."""
-        from .call_briefs import item_for
+        from .call_briefs import _zone, item_for
 
         item = item_for(db, schedule) if schedule["source_type"] in ("event", "routine") else None
-        return f"Reminder · {item['title']}" if item else "Yggdras check-in"
+        if not item:
+            return "Yggdras check-in"
+        # "Swim session · starts 09:30": what and when, at a glance (2026-11-29). The phone
+        # shows Start and Remove only on a "starts" call.
+        if schedule.get("kind") == "event_end":
+            at = item.get("ends_at") or item["starts_at"]
+            return f"{item['title']} · ends {at.astimezone(_zone(item)):%H:%M}"
+        return f"{item['title']} · starts {item['starts_at'].astimezone(_zone(item)):%H:%M}"
 
     def tick(self):
         if self.mode == "disabled":
@@ -658,6 +673,33 @@ def call_router(service, session):
                 {"simulation": body.model_dump()},
                 lambda: service.create(db, direction="outbound"),
             )
+
+    @r.post("/{identifier}/reminder")
+    def reminder(identifier: UUID, body: ReminderAction, _=authenticated):
+        """Start or remove the item this call is about, from a button: the same action the
+        voice takes on a spoken yes (call_briefs.act), recorded on the call the same way."""
+        from .call_briefs import BriefStore, act
+
+        with service.database.connect() as db:
+            schedule, _brief = BriefStore().for_call(db, identifier)
+            replay = db.execute(
+                "SELECT result FROM app.planning_commands WHERE id=%s", (body.key,)
+            ).fetchone()
+        if replay:
+            return replay["result"]
+        if not schedule or not schedule.get("source_type"):
+            raise HTTPException(404, "This call is not about a task or event.")
+        if schedule.get("kind") == "event_end":
+            raise HTTPException(409, "This call is about the end of an event: nothing to start.")
+        name = "confirm_start" if body.action == "start" else "remove"
+        result = act(service.database, identifier, schedule, name, {}, now=service.now)
+        with service.database.connect() as db:
+            db.execute(
+                "INSERT INTO app.planning_commands(id,fingerprint,result) VALUES (%s,%s,%s) "
+                "ON CONFLICT (id) DO NOTHING",
+                (body.key, f"call-reminder:{identifier}:{body.action}", Jsonb(result)),
+            )
+        return result
 
     @r.post("/{identifier}/end")
     def end(identifier: UUID, body: CallCommand, _=authenticated):

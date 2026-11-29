@@ -176,3 +176,18 @@ version code, same key).
   v2/v3 deleted. A live ring test was refused by quiet hours (22:00-08:00): test after 08:00.
   Trap: the dev client's first manifest request takes ~8 s; if it errors, force-stop and
   relaunch (Reload hangs). Trap: Git Bash rewrites /sdcard; use MSYS_NO_PATHCONV=1.
+- 2026-11-29: design pass (research report `planning/design-research-2026-11-29.md`,
+  decisions `rationale/decisions/20261129-one-design-system-phone-and-web.md`, plan
+  `planning/design-pass-2-plan.md`). Branches, not merged (Manoj merges on his word):
+  `claude/20261129-design-calls` (PR #84: tokens.ts, call screen with Start/Remove) and
+  `claude/20261129-design-pass-2` (phases 1-6 on top). Phone-validated with screenshots:
+  Tasks (Today/Upcoming/Inbox/Done, events in the list), Today (Now/Next), tab bar, More,
+  Calendar, Chat, Calls, Connectors. Needs a deploy to validate: Notes Import .md, chat
+  cards (reviews now carry conversation_id), note.create proposals, daily log card.
+  Folders created in prod: 20-yggdras-log, 21-journal.
+  Traps: Metro is faster with --offline; the dev app hangs on its error screen: force-stop
+  and relaunch; the API caps a planning range at 63 days; flaky test
+  test_temporal_agents...replay (re-run); planning tests fail 23:00-24:00 UTC (date.today()
+  in UTC vs Berlin).
+  Open: the chat agent is told not to infer the timezone (answers in UTC dates); calls
+  with the app closed need FIREBASE_SERVICE_ACCOUNT_JSON on Railway.

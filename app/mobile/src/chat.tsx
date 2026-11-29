@@ -1,4 +1,7 @@
+import { Feather } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
+import { radius, text, touchMin, weight } from "./tokens";
+import { ReviewCards } from "./review-cards";
 import {
   Alert,
   AppState,
@@ -246,14 +249,18 @@ export function Chat({ active }: { active: boolean }) {
               accessibilityRole="button"
               accessibilityLabel="All chats"
               onPress={back}
-              style={{ minWidth: 44, minHeight: 44, justifyContent: "center" }}
+              style={{
+                minWidth: touchMin,
+                minHeight: touchMin,
+                justifyContent: "center",
+              }}
             >
-              <Text style={{ fontSize: 29, color: colors.text }}>‹</Text>
+              <Feather name="chevron-left" size={26} color={colors.text} />
             </Pressable>
             <Text
               accessibilityRole="header"
               numberOfLines={1}
-              style={[styles.text, { flex: 1, fontWeight: "600" }]}
+              style={[styles.text, { flex: 1, fontWeight: weight.semibold }]}
             >
               {conversation.title || "Chat"}
             </Text>
@@ -262,13 +269,13 @@ export function Chat({ active }: { active: boolean }) {
               accessibilityLabel="Conversation actions"
               onPress={() => setActions(true)}
               style={{
-                minWidth: 44,
-                minHeight: 44,
+                minWidth: touchMin,
+                minHeight: touchMin,
                 alignItems: "center",
                 justifyContent: "center",
               }}
             >
-              <Text style={{ fontSize: 20, color: colors.text }}>⋯</Text>
+              <Feather name="more-horizontal" size={22} color={colors.text} />
             </Pressable>
           </View>
         ) : (
@@ -279,7 +286,11 @@ export function Chat({ active }: { active: boolean }) {
             >
               Chat
             </Text>
-            <Button title="New chat" onPress={() => void perform(create)} />
+            <Button
+              title="New chat"
+              icon="plus"
+              onPress={() => void perform(create)}
+            />
           </View>
         )}
         {!conversation && (
@@ -297,7 +308,7 @@ export function Chat({ active }: { active: boolean }) {
               onPress={() => setArchived((value) => !value)}
               style={{
                 alignSelf: "flex-start",
-                minHeight: 44,
+                minHeight: touchMin,
                 justifyContent: "center",
               }}
             >
@@ -328,7 +339,7 @@ export function Chat({ active }: { active: boolean }) {
               style={({ pressed }) => ({
                 paddingVertical: 12,
                 paddingHorizontal: 16,
-                borderRadius: 18,
+                borderRadius: radius.xl,
                 borderWidth: 1,
                 borderColor: colors.glassBorder,
                 backgroundColor: colors.glass,
@@ -337,12 +348,12 @@ export function Chat({ active }: { active: boolean }) {
             >
               <Text
                 numberOfLines={1}
-                style={[styles.text, { fontWeight: "500" }]}
+                style={[styles.text, { fontWeight: weight.medium }]}
               >
                 {item.title}
               </Text>
-              <Text style={[styles.subtitle, { fontSize: 12 }]}>
-                {item.agent_id}
+              <Text style={[styles.subtitle, { fontSize: text.xs.fontSize }]}>
+                {item.agent_id === "lia" ? "Lia" : "Yggdras"}
               </Text>
             </Pressable>
           )}
@@ -402,7 +413,7 @@ export function Chat({ active }: { active: boolean }) {
                     maxWidth: mine ? "85%" : "100%",
                     gap: 6,
                     padding: 12,
-                    borderRadius: 18,
+                    borderRadius: radius.xl,
                     borderWidth: mine ? 0 : 1,
                     borderColor: colors.glassBorder,
                     backgroundColor: mine ? colors.accent : colors.glass,
@@ -410,7 +421,7 @@ export function Chat({ active }: { active: boolean }) {
                 >
                   {!mine && (
                     <Text style={[styles.label, { marginBottom: 0 }]}>
-                      {conversation.agent_id}
+                      {conversation.agent_id === "lia" ? "Lia" : "Yggdras"}
                     </Text>
                   )}
                   {item.deleted_at ? (
@@ -489,13 +500,15 @@ export function Chat({ active }: { active: boolean }) {
               );
             }}
           />
+          {/* Proposed changes and notes wait here for Manoj's button (2026-11-29). */}
+          <ReviewCards conversationId={conversation.id} />
           <View
             style={{
               margin: 8,
               marginTop: 4,
               padding: 8,
               gap: 8,
-              borderRadius: 18,
+              borderRadius: radius.xl,
               borderColor: colors.glassBorder,
               borderWidth: 1,
               backgroundColor: colors.glass,
@@ -532,14 +545,14 @@ export function Chat({ active }: { active: boolean }) {
                 style={{
                   width: 44,
                   height: 44,
-                  borderRadius: 12,
+                  borderRadius: radius.xl,
                   borderWidth: 1,
                   borderColor: colors.buttonBorder,
                   alignItems: "center",
                   justifyContent: "center",
                 }}
               >
-                <Text style={{ fontSize: 20, color: colors.text }}>+</Text>
+                <Feather name="plus" size={22} color={colors.text} />
               </Pressable>
               <TextInput
                 accessibilityLabel="Message"
@@ -551,16 +564,51 @@ export function Chat({ active }: { active: boolean }) {
                 maxLength={50000}
                 style={[styles.input, { flex: 1, maxHeight: 120 }]}
               />
-              <Button
-                title={busy ? "Saving…" : available ? "Send" : "Save message"}
-                primary
+              {/* Round send button, as in Messages: an arrow, accent when ready. */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={available ? "Send" : "Save message"}
+                accessibilityState={{
+                  disabled:
+                    busy ||
+                    conversation.archived ||
+                    (!draft.trim() && !files.length),
+                  busy,
+                }}
                 disabled={
                   busy ||
                   conversation.archived ||
                   (!draft.trim() && !files.length)
                 }
                 onPress={() => void perform(send)}
-              />
+                style={({ pressed }) => {
+                  const ready =
+                    !busy &&
+                    !conversation.archived &&
+                    (!!draft.trim() || files.length > 0);
+                  return {
+                    width: touchMin,
+                    height: touchMin,
+                    borderRadius: radius.full,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: ready ? colors.accent : colors.buttonFill,
+                    borderWidth: 1,
+                    borderColor: ready ? colors.accent : colors.buttonBorder,
+                    opacity: pressed ? 0.8 : 1,
+                  };
+                }}
+              >
+                <Feather
+                  name={busy ? "loader" : available ? "arrow-up" : "save"}
+                  size={22}
+                  color={
+                    !busy && (draft.trim() || files.length)
+                      ? colors.ink
+                      : colors.muted
+                  }
+                />
+              </Pressable>
             </View>
           </View>
         </>
@@ -810,10 +858,10 @@ function BubbleAction({
       onPress={onPress}
       style={({ pressed }) => ({
         alignSelf: "flex-start",
-        minHeight: 44,
+        minHeight: touchMin,
         justifyContent: "center",
         paddingHorizontal: 15,
-        borderRadius: 12,
+        borderRadius: radius.xl,
         borderWidth: 1,
         borderColor: color,
         opacity: disabled ? 0.5 : pressed ? 0.7 : 1,

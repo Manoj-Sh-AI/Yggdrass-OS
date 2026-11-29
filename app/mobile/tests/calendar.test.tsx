@@ -7,7 +7,9 @@ import {
 import { Calendar, EventEditor } from "../src/calendar";
 import { api } from "../src/api";
 
-jest.mock("../src/api", () => ({ api: { plan: jest.fn(), time: jest.fn() } }));
+jest.mock("../src/api", () => ({
+  api: { plan: jest.fn(), time: jest.fn(), folders: jest.fn(async () => []) },
+}));
 const openNewEvent = () => {
   fireEvent.press(screen.getByLabelText("Create"));
   fireEvent.press(screen.getByLabelText("New event"));

@@ -336,7 +336,7 @@ def manager_lock(home):
         stream.close()
 
 
-VOICE_SETTINGS = ("YGGDRAS_VOICE_DEBUG", "YGGDRAS_VOICE_IDLE_PROCESSES")
+VOICE_SETTINGS = ("YGGDRAS_VOICE_DEBUG", "YGGDRAS_VOICE_IDLE_PROCESSES", "YGGDRAS_VOICE_AGENT")
 
 
 def voice_settings(env=os.environ):

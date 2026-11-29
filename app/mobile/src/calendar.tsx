@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { api } from "./api";
 import { addDays, dayKey, wallClock, zonedInstant } from "./dates";
-import { Button, ErrorText, Field, Sheet, styles } from "./ui";
+import { Button, ErrorText, Field, Panel, Sheet, styles } from "./ui";
+import { FolderPicker } from "./folder-picker";
 import { useWorkspace } from "./workspace";
 import type { DateItem, TimedItem } from "./types";
 
@@ -25,6 +26,10 @@ export function EventEditor({
     selection?.type || "event",
   );
   const item = selection?.item;
+  const [folder, setFolder] = useState(
+    selection?.type === "event" ? selection.item.area || "cross" : "cross",
+  );
+  const [answer, setAnswer] = useState("");
   const [title, setTitle] = useState(item?.title || "");
   const [description, setDescription] = useState(item?.description || "");
   const [date, setDate] = useState(
@@ -98,7 +103,7 @@ export function EventEditor({
         if (kind === "event")
           await api.plan(
             selection ? "event.update" : "event.create",
-            data,
+            { ...data, area: folder },
             item?.id,
             item?.version,
           );
@@ -146,6 +151,55 @@ export function EventEditor({
       title={selection ? "Calendar item" : "Add to calendar"}
       onClose={onClose}
     >
+      {selection?.type === "event" &&
+        Date.parse(selection.item.ends_at) <= Date.now() && (
+          // A past event waits for Manoj's answer (yellow in the calendar until then). It goes
+          // into the outcome trail, so the daily log and journal see it (2026-11-29).
+          <Panel>
+            <Text style={styles.text}>How did it go?</Text>
+            {answer ? (
+              <Text style={styles.subtitle}>{answer}</Text>
+            ) : (
+              <View style={styles.row}>
+                {(["completed", "not_done"] as const).map((outcome) => (
+                  <Button
+                    key={outcome}
+                    title={outcome === "completed" ? "Completed" : "Not done"}
+                    icon={outcome === "completed" ? "check" : "x"}
+                    primary={outcome === "completed"}
+                    onPress={() =>
+                      void api
+                        .plan("outcome.record", {
+                          item_kind: "event",
+                          item_id: selection.item.id,
+                          occurrence: dayKey(
+                            new Date(selection.item.starts_at),
+                            timezone,
+                          ),
+                          outcome,
+                        })
+                        .then(() => {
+                          setAnswer(
+                            outcome === "completed"
+                              ? "Marked as completed."
+                              : "Marked as not done.",
+                          );
+                          onSaved();
+                        })
+                        .catch((e) =>
+                          setError(
+                            e instanceof Error
+                              ? e.message
+                              : "Could not save the answer.",
+                          ),
+                        )
+                    }
+                  />
+                ))}
+              </View>
+            )}
+          </Panel>
+        )}
       {!selection && (
         <View style={styles.row}>
           {(["date", "event", "availability"] as const).map((k) => (
@@ -165,6 +219,7 @@ export function EventEditor({
         </View>
       )}
       <Field label="Title" value={title} onChangeText={setTitle} />
+      {kind === "event" && <FolderPicker value={folder} onChange={setFolder} />}
       <Field
         label="Details"
         value={description}

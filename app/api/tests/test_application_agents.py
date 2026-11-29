@@ -107,6 +107,8 @@ def test_chat_runs_specialist_and_review_executes_once(signed_in):
     assert "proposed" in history["messages"][-1]["content"].lower()
     assert app.state.agent_store.tools.read("tasks", {})["task"]["items"] == []
     review = client.get("/v1/application/agents/reviews").json()["reviews"][0]
+    # The phone shows each card in the chat that asked for it (2026-11-29).
+    assert review["conversation_id"] == sent["conversation"]["id"]
     payload = {
         "key": str(uuid4()),
         "id": review["id"],
@@ -456,3 +458,39 @@ def test_undo_revisiting_an_old_revision_is_a_new_observation_not_a_replay(signe
     assert store.note_saved(original, undo) == reverted
     with store.database.connect() as db:
         assert db.execute("SELECT count(*) AS n FROM app.agent_note_events").fetchone()["n"] == 3
+
+
+def test_saving_a_conversation_to_the_brain_is_a_card_until_approved(signed_in):
+    """Manoj, 2026-11-29: "compress our conversation into my second brain" drafts ONE note
+    in the template, shown as a card; it is written only on Push to second brain."""
+    draft = {
+        "title": "Swim lessons plan",
+        "description": "Learning to swim with a friend's help",
+        "area": "21-journal",
+        "summary": "A friend offered to teach me to swim at the nearby pool.",
+        "facts": ["Lessons are on Saturdays", "The pool is 400 m away."],
+        "links": ["sample", "Not A Slug!"],
+    }
+    client, _app, worker, _model, brain = fixture(
+        signed_in, tool("propose_note", draft), text("I drafted a note for your brain.")
+    )
+    sent = send(client, agent="yggdras")
+    assert worker.tick()
+    review = client.get("/v1/application/agents/reviews").json()["reviews"][0]
+    assert review["payload"]["operation"] == "note.create"
+    assert review["conversation_id"] == sent["conversation"]["id"]
+    note = review["payload"]["data"]
+    assert note["slug"] not in brain.notes  # nothing written yet
+    text_ = note["text"]
+    assert text_.startswith("---\n") and f"slug: {note['slug']}" in text_
+    assert 'area: "21-journal"' in text_ and "## Summary" in text_
+    assert "- Lessons are on Saturdays (src: conversation, " in text_
+    assert "- The pool is 400 m away (src: conversation, " in text_
+    assert "- related_to [[sample]]" in text_ and "Not A Slug" not in text_
+    result = client.post(
+        "/v1/application/agents/reviews/resolve",
+        json={"key": str(uuid4()), "id": review["id"], "version": review["version"],
+              "decision": "accept"},
+    )  # fmt: skip
+    assert result.status_code == 200, result.text
+    assert note["slug"] in brain.notes  # written through the Brain's checked create

@@ -2,6 +2,7 @@
  * numbered lists, paragraphs, **bold**, *italic* and `code`; a link shows its text.
  * Nothing is executed or fetched, and there is no HTML: unknown syntax stays plain. */
 import { Text, View } from "react-native";
+import { weight } from "./tokens";
 import { colors, styles } from "./ui";
 
 export type Inline = {
@@ -110,7 +111,7 @@ export function Markdown({
           <Text
             key={i}
             selectable
-            style={[styles.text, { fontWeight: "600", color }]}
+            style={[styles.text, { fontWeight: weight.semibold, color }]}
           >
             <Spans parts={b.inline} color={color} />
           </Text>

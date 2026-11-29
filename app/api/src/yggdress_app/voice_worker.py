@@ -83,7 +83,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         lookup=partial(ask_lia, agent_config.get("lia"), runtime.notes, brief.title),
         yggdras=CallYggdras(runtime, call_id),
         follow_up=follow_up,
-        actions=partial(act, database, call_id, schedule),
+        actions=partial(act, database, call_id, schedule, notes=runtime.notes),
     )  # fmt: skip
 
 
@@ -369,7 +369,9 @@ def main():
     server = AgentServer(host="127.0.0.1", port=0, num_idle_processes=idle, log_level=level,
                          initialize_process_timeout=60.0,
                          load_fnc=load, load_threshold=0.5)  # fmt: skip
-    server.rtc_session(agent_name="yggdras-voice")(voice_session)
+    from .voice import agent_name
+
+    server.rtc_session(agent_name=agent_name())(voice_session)
     heartbeat_task = None
 
     def beat():
