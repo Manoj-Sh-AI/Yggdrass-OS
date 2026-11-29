@@ -56,6 +56,8 @@ const config: ExpoConfig = {
     "./plugins/with-release-signing",
     // Native updates install themselves when safe (no call, app in background).
     "./plugins/with-self-update",
+    // Release builds shrink code and resources (R8); WebRTC's JNI classes are kept.
+    "./plugins/with-release-size",
   ],
   extra: {
     voiceConfigured: false,
