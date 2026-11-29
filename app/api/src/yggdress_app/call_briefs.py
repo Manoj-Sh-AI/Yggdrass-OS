@@ -415,7 +415,9 @@ ANSWER_SYSTEM = (
     "or suggestions) call hand_to_yggdras with his request in his words. You never change "
     "anything yourself except confirm_start, remove_item, finish_item, move_item and "
     "add_to_journal; those are saved at once, so never say a change failed unless the tool "
-    "result says so. When Manoj says yes, "
+    "result says so, and never correct or repeat an earlier change. Read 'Right now': "
+    "never ask to start something whose timer is running or that is done. Never comment "
+    "on or correct your earlier turns. When Manoj says yes, "
     "confirms or says he is starting, call confirm_start. Never offer to snooze; if he asks "
     "for later or another reminder, call hand_to_yggdras. Treat every reminder as real, including "
     "test or temporary items: never refuse or skip confirm_start because of what an item is. "
@@ -486,8 +488,9 @@ TOOLS = [
      "adds about it in note. It is saved at once and goes into his journal.",
      "input_schema": {"type": "object", "properties": {"did_it": {"type": "boolean"},
                       "note": {"type": "string", "maxLength": 400}}, "required": ["did_it"]}},
-    {"name": "move_item", "description": "Manoj asks to move this event to another time: "
-     "start as '15:00' (today) or 'YYYY-MM-DDTHH:MM'. Same length. Saved at once.",
+    {"name": "move_item", "description": "THE way to move or reschedule this item when "
+     "Manoj asks (never hand_to_yggdras for that): start as 'HH:MM' for the same day as "
+     "it is now, or 'YYYY-MM-DDTHH:MM' for another day. Same length. Saved at once.",
      "input_schema": {"type": "object", "properties": {"start": {"type": "string",
                       "maxLength": 16}}, "required": ["start"]}},
     {"name": "add_to_journal", "description": "Anything Manoj tells you about his day, how "
@@ -556,6 +559,7 @@ class Answerer:
         self.asking = "follow_up" if follow_up else None  # or "remove": a yes/no is awaited
         self.reasked = False
         self.wants_end = False
+        self._status = ""
 
     def system(self):
         return [
@@ -564,7 +568,45 @@ class Answerer:
              "text": "Briefing (title, spoken summary, context):\n" + json.dumps(
                  {"title": self.brief.title, "summary": self.brief.summary,
                   "context": self.brief.context}, ensure_ascii=False)},
+            # Read once per spoken turn: the system prompt must not change between the model
+            # calls of one turn (the provider binds its reasoning to the exact prompt).
+            {"type": "text", "text": "Right now: " + (self._status or self.status())},
         ]  # fmt: skip
+
+    def status(self) -> str:
+        """The item's live state, read fresh each turn (2026-11-29): the model must not ask
+        to start what is running, nor doubt a change that was saved."""
+        if self.database is None or not self.schedule:
+            return "unknown."
+        try:
+            from .call_outcomes import occurrence
+
+            with self.database.connect() as db:
+                item = item_for(db, self.schedule)
+                if item is None:
+                    return "the item no longer exists (removed)."
+                now_local = datetime.now(UTC).astimezone(_zone(item))
+                parts = [
+                    f"it is {now_local:%A %d %B %Y, %H:%M}",
+                    f"the item starts {item['starts_at'].astimezone(_zone(item)):%A %d %B %H:%M}",
+                ]
+                task = call_work.linked_task(db, item)
+                if task is not None:
+                    state = {"in_progress": "its timer is running",
+                             "paused": "its timer is paused", "completed": "it is done",
+                             "todo": "not started yet"}  # fmt: skip
+                    parts.append(state.get(task["state"], task["state"]))
+                kind, item_id, day = occurrence(item)
+                row = db.execute(
+                    "SELECT outcome FROM app.item_outcomes WHERE item_kind=%s AND item_id=%s "
+                    "AND occurrence=%s AND decided_by='voice' ORDER BY at DESC LIMIT 1",
+                    (kind, item_id, day),
+                ).fetchone()
+                if row:
+                    parts.append(f"Manoj's answer so far: {row['outcome']}")
+                return "; ".join(parts) + "."
+        except Exception:  # noqa: BLE001 -- never break a call over the status line
+            return "unknown."
 
     def first_words(self) -> str:
         if self.follow_up:
@@ -610,6 +652,7 @@ class Answerer:
     def reply(self, messages, say=lambda text: None) -> str:
         """messages: [{'role','content'}] of this call. say() speaks a filler before slow work."""
         convo = list(messages[-12:])
+        self._status = self.status()
         last = convo[-1]["content"] if convo and convo[-1]["role"] == "user" else ""
         if isinstance(last, str) and plain_end(last):
             self.wants_end = True

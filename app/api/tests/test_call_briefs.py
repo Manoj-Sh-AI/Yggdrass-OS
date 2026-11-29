@@ -326,7 +326,10 @@ def test_yes_confirms_without_the_model_and_the_call_records_it(calls):  # noqa:
                         actions=lambda name, values: act(service.database, call["id"], schedule,
                                                          name, values, now=service.now))  # fmt: skip
     said = answerer.reply([{"role": "user", "content": "Yes."}])
-    assert said == "Done. Invented test reminder has started; the timer is running." and model.seen == []
+    assert (
+        said == "Done. Invented test reminder has started; the timer is running."
+        and model.seen == []
+    )
     with service.database.connect() as db:
         summary = db.execute("SELECT summary FROM app.calls WHERE id=%s", (call["id"],)).fetchone()
     assert summary["summary"] == "Started Invented test reminder at 12:00; the timer is running."
@@ -684,3 +687,14 @@ def test_start_on_an_event_runs_a_timer_and_everything_lands_in_the_journal(call
     assert any(line.startswith("Moved Invented swim to") for line in lines)
     assert any("done. felt great" in line for line in lines)
     assert all(line.endswith(f"(src: call, {day})") for line in lines)
+
+
+def test_the_status_line_is_fixed_for_a_whole_spoken_turn():
+    """Seen in Manoj's call test (2026-11-29): the provider rejects a second model call in
+    one turn if the system prompt changed after a tool saved something."""
+    answerer = Answerer(None, None, None, Brief("k", "t", None, "ready"), None,
+                        lookup=None, actions=None)  # fmt: skip
+    answerer._status = "it is Sunday; its timer is running."
+    first = answerer.system()[-1]["text"]
+    answerer.status = lambda: "changed"
+    assert answerer.system()[-1]["text"] == first

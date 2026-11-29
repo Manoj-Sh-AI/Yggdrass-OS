@@ -32,7 +32,11 @@ def event_task(db, item, run_command) -> dict:
     if row:
         return row
     minutes = max(5, int((item["ends_at"] - item["starts_at"]).total_seconds() // 60))
-    event = db.execute("SELECT area FROM app.calendar_events WHERE id=%s", (item["id"],)).fetchone()
+    # to_jsonb: works before migration 047 adds the column (expand-contract).
+    event = db.execute(
+        "SELECT to_jsonb(e)->>'area' AS area FROM app.calendar_events e WHERE id=%s",
+        (item["id"],),
+    ).fetchone()
     made = run_command(
         db,
         "task.create",
@@ -105,12 +109,13 @@ def linked_task(db, item):
 def move_event(db, item, when: str, run_command) -> dict:
     """Move an event to a new start ("15:00" today, or "YYYY-MM-DDTHH:MM"), same length."""
     zone = _zone(item)
-    start_local = item["starts_at"].astimezone(zone)
     text = when.strip()
     try:
         if len(text) <= 5:
+            # "HH:MM" means today (Manoj's day now), not the event's old day.
             hour, minute = (int(x) for x in text.split(":"))
-            new = start_local.replace(hour=hour, minute=minute, second=0, microsecond=0)
+            today = datetime.now(zone)
+            new = today.replace(hour=hour, minute=minute, second=0, microsecond=0)
         else:
             new = datetime.fromisoformat(text).replace(tzinfo=zone)
     except (ValueError, TypeError):
