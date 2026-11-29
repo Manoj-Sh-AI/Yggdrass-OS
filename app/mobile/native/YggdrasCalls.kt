@@ -24,9 +24,13 @@ import java.util.UUID
 // Channel sounds cannot change after creation, so each ringtone change needs a new id.
 // v3: the phone's own ringtone (the owner can pick any sound for this channel in Android
 // settings); v2's custom chime is retired.
-private const val CHANNEL = "yggdras-calls-v3"
+// v4 (2026-11-28, Manoj: "mainly it should vibrate"): a phone-call vibration, one second on,
+// one second off, repeated with the ringtone until the call is answered, declined or expires.
+private const val CHANNEL = "yggdras-calls-v4"
 private const val ROUTINE_CHANNEL = "yggdras-routines"
-private val RETIRED_CHANNELS = listOf("yggdras-calls", "yggdras-calls-v2")
+private val RETIRED_CHANNELS = listOf("yggdras-calls", "yggdras-calls-v2", "yggdras-calls-v3")
+/** One ring cycle: buzz 1 s, pause 1 s (the shape of a phone call). Repeats from index 0. */
+internal val RING_VIBRATION = longArrayOf(0, 1000, 1000)
 private const val CLOSED = "app.yggdras.mobile.CALL_CLOSED"
 private const val RING = 45000L
 private fun notificationId(id: String) = id.hashCode()
@@ -47,7 +51,7 @@ internal fun ensureCallChannel(context: Context) {
   channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
   channel.setSound(ringtoneUri(context), ringAttributes)
   channel.enableVibration(true)
-  channel.vibrationPattern = longArrayOf(0, 400, 600, 400, 1600)
+  channel.vibrationPattern = RING_VIBRATION
   channel.setBypassDnd(false) // Do Not Disturb decides; the app never overrides it.
   manager.createNotificationChannel(channel)
 }
@@ -66,12 +70,14 @@ private fun notificationActive(context: Context, id: String) =
   context.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == notificationId(id) }
 
 /**
- * Plays the phone ringtone while the app is open and no push notification is sounding
- * (for example before Firebase is configured). Silent when the phone is on silent,
- * vibrate or Do Not Disturb; follows the ring volume the person set.
+ * Rings while the app is open and no push notification is sounding (for example before
+ * Firebase is configured), like a phone call: it vibrates on sound and on vibrate mode, and
+ * plays the ringtone on sound mode only, at the ring volume. Silent mode and Do Not
+ * Disturb keep it quiet: the phone's settings decide, the app never overrides them.
  */
 internal object CallRinger {
   private var player: MediaPlayer? = null
+  private var vibrator: Vibrator? = null
   private var ringing: String? = null
   private val handler = Handler(Looper.getMainLooper())
   fun isRinging(id: String) = synchronized(this) { ringing == id }
@@ -80,29 +86,45 @@ internal object CallRinger {
     if (remaining <= 0 || notificationActive(context, id)) return
     val audio = context.getSystemService(AudioManager::class.java)
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+    if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return
     if (manager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL) return
     synchronized(this) {
       if (ringing == id) return
       release()
-      try {
-        player = MediaPlayer().apply {
-          setAudioAttributes(ringAttributes)
-          setDataSource(context, ringtoneUri(context))
-          isLooping = true
-          prepare()
-          start()
-        }
-        ringing = id
-        handler.postDelayed({ stop(id) }, remaining)
-      } catch (_: Exception) { release() }
+      ringing = id
+      vibrate(context)
+      if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+        try {
+          player = MediaPlayer().apply {
+            setAudioAttributes(ringAttributes)
+            setDataSource(context, ringtoneUri(context))
+            isLooping = true
+            prepare()
+            start()
+          }
+        } catch (_: Exception) { player?.release(); player = null }
+      }
+      if (player == null && vibrator == null) { ringing = null; return }
+      handler.postDelayed({ stop(id) }, remaining)
     }
+  }
+  private fun vibrate(context: Context) {
+    val device = if (Build.VERSION.SDK_INT >= 31)
+      context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+    else @Suppress("DEPRECATION") context.getSystemService(Vibrator::class.java)
+    if (device == null || !device.hasVibrator()) return
+    try {
+      if (Build.VERSION.SDK_INT >= 26) device.vibrate(VibrationEffect.createWaveform(RING_VIBRATION, 0), ringAttributes)
+      else @Suppress("DEPRECATION") device.vibrate(RING_VIBRATION, 0, ringAttributes)
+      vibrator = device
+    } catch (_: Exception) {}
   }
   fun stop(id: String?) = synchronized(this) { if (id == null || ringing == id) release() }
   private fun release() {
     handler.removeCallbacksAndMessages(null)
     try { player?.stop() } catch (_: IllegalStateException) {}
     player?.release(); player = null; ringing = null
+    vibrator?.cancel(); vibrator = null
   }
 }
 

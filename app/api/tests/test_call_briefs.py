@@ -547,3 +547,31 @@ def test_bye_on_a_call_you_started_is_flagged_for_the_event_loop_not_run_in_the_
 
     owner = Owner()
     assert answer_turn(owner, "Okay, bye") == GOODBYE and owner.wants_end
+
+
+def test_the_call_offers_start_or_remove_and_never_snooze():
+    """Manoj, 2026-11-28: two choices on a reminder call, start or remove; no snooze."""
+    from yggdress_app.call_briefs import ANSWER_SYSTEM, TOOLS, question
+
+    assert question({"kind": "event_start"}) == "Shall I mark it as started, or remove it?"
+    assert "snooze" not in question({"kind": "event_start"})
+    names = {tool["name"] for tool in TOOLS}
+    assert {"confirm_start", "remove_item", "end_call"} <= names and "snooze" not in names
+    assert "Never offer to snooze" in ANSWER_SYSTEM
+
+
+def test_a_briefing_never_greets_twice_or_names_the_day():
+    """Seen in Manoj's call test (2026-11-29): briefings written the night before said
+    "Good morning, Manoj" after the call's own greeting, and "on Sunday at 09:30"."""
+    from datetime import UTC, datetime
+
+    from yggdress_app.call_briefs import BRIEF_SYSTEM, _when, without_greeting
+
+    assert without_greeting("Good morning, Manoj. Your swim starts at 09:30.") == (
+        "Your swim starts at 09:30."
+    )
+    assert without_greeting("Hello! Swim at 09:30.") == "Swim at 09:30."
+    assert without_greeting("Your swim starts at 09:30.") == "Your swim starts at 09:30."
+    item = {"starts_at": datetime(2026, 11, 29, 8, 30, tzinfo=UTC), "timezone": "Europe/Berlin"}
+    assert _when(item) == "09:30"
+    assert "never greet him" in BRIEF_SYSTEM and "At most 2 short spoken sentences" in BRIEF_SYSTEM

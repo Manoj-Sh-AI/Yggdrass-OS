@@ -157,3 +157,22 @@ version code, same key).
   force-stop, warm the bundle with curl, relaunch with the deep link.
   Trap: the claude-code-action `review` check fails (GitHub App not installed); not
   required, ignore.
+- 2026-11-28 22:30: folders verified on the phone after #82: 9 named areas with their
+  notes, "New note here" in each; created "Claude test folder" (prod: brain.areas row
+  20, `add` folder change row, Lia's maps name it), removed it from the phone (row gone,
+  `remove` change row, maps no longer name it). #82's web deploy was SKIPPED because
+  main CI hit a flaky Temporal test (test_real_workflow_review_restart...); after a
+  re-run passed, deployed with `railway.exe redeploy --service web --commit <sha> --yes`.
+  Slow: Notes first load ~15-25 s, and removing a folder waits on a full note reload.
+  Open: Manoj to confirm "Inbox" = cross for notes of a removed folder.
+- 2026-11-28 23:05: calls ring and vibrate (branch `claude/20261128-call-ring`, not pushed).
+  Found: the open app rang through a sound-only MediaPlayer (no vibration, nothing on
+  vibrate mode) and the push notification is made silent while the app rings itself;
+  with the app closed nothing rings at all until FIREBASE_SERVICE_ACCOUNT_JSON is set on
+  Railway. Fix: channel v4 (ringtone + 1 s on / 1 s off, insistent), in-app ringer
+  vibrates on sound and vibrate mode, rings on sound mode; silent and DND still decide.
+  The voice now asks "Shall I mark it as started, or remove it?" (no snooze tool).
+  On the phone: dev build installed, channel v4 present (pattern [0,1000,1000], ringtone),
+  v2/v3 deleted. A live ring test was refused by quiet hours (22:00-08:00): test after 08:00.
+  Trap: the dev client's first manifest request takes ~8 s; if it errors, force-stop and
+  relaunch (Reload hangs). Trap: Git Bash rewrites /sdcard; use MSYS_NO_PATHCONV=1.
