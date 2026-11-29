@@ -5,7 +5,12 @@ import { useRegisterPageContext } from "@/features/side-chat/page-context";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrainNote } from "@/lib/brain-adapter";
 import { recoveryBundle } from "@/lib/development-drafts";
-import { BRAIN_DRAFT_PREFIX, type FolderPreview } from "@/lib/notes-api";
+import {
+  BRAIN_DRAFT_PREFIX,
+  type FolderPreview,
+  type Imported,
+  importMarkdown,
+} from "@/lib/notes-api";
 import { searchNotes } from "@/lib/repository";
 import { useNotesApp } from "./notes-brain-provider";
 import { NoteEditor, preloadNoteEditor } from "./note-editor-loader";
@@ -38,6 +43,7 @@ export function BrainExplorer({
     searchBrain,
     searchResultIds,
     addFolder,
+    importFile,
     previewFolderDelete,
     deleteFolder,
   } = useNotesApp();
@@ -53,6 +59,14 @@ export function BrainExplorer({
     [error, setError] = useState("");
   // Free folders (Manoj, 2026-11-28): add one by name; remove one of his own after a
   // preview of the notes that move to Cross.
+  // Import .md (2026-11-29): the file is read, previewed, and only added on "Add to brain".
+  const [importing, setImporting] = useState<{
+    raw: string;
+    name: string;
+    preview: Imported;
+    shelfId: string;
+  } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [folderOpen, setFolderOpen] = useState(false),
     [folderName, setFolderName] = useState(""),
     [folderBusy, setFolderBusy] = useState(false),
@@ -448,6 +462,35 @@ export function BrainExplorer({
                   New folder
                 </button>
               )}
+              {importFile && (
+                <>
+                  <button
+                    className="all-notes-link"
+                    onClick={() => fileInput.current?.click()}
+                  >
+                    <Icon name="FileUp" size={15} />
+                    Import .md
+                  </button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".md,.markdown,.txt,text/markdown,text/plain"
+                    hidden
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      const raw = await file.text();
+                      setImporting({
+                        raw,
+                        name: file.name,
+                        preview: importMarkdown(raw, file.name),
+                        shelfId: shelf || "09",
+                      });
+                    }}
+                  />
+                </>
+              )}
               <div className="notes-shelf-tree">
                 {search ? (
                   <div
@@ -678,6 +721,59 @@ export function BrainExplorer({
           )}
         </div>
       )}
+      <Modal
+        open={importing !== null}
+        onOpenChange={(v) => {
+          if (!folderBusy && !v) setImporting(null);
+        }}
+        title={importing ? `Add “${importing.preview.title}”?` : "Import"}
+        description="The file becomes a note in your brain; the graph and Lia's maps update."
+      >
+        {importing && (
+          <div className="form-stack">
+            <label>
+              Folder
+              <select
+                value={importing.shelfId}
+                onChange={(e) =>
+                  setImporting({ ...importing, shelfId: e.target.value })
+                }
+              >
+                {shelves.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <pre className="import-preview">
+              {importing.preview.preview || "(empty)"}
+            </pre>
+            <button
+              className="button primary"
+              disabled={folderBusy}
+              onClick={async () => {
+                if (!importFile) return;
+                setFolderBusy(true);
+                try {
+                  if (
+                    await importFile(
+                      importing.raw,
+                      importing.name,
+                      importing.shelfId,
+                    )
+                  )
+                    setImporting(null);
+                } finally {
+                  setFolderBusy(false);
+                }
+              }}
+            >
+              {folderBusy ? "Adding…" : "Add to brain"}
+            </button>
+          </div>
+        )}
+      </Modal>
       <Modal
         open={folderOpen}
         onOpenChange={(v) => {

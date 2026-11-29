@@ -19,6 +19,7 @@ import {
   PanelLeft,
   PanelRight,
   Folder,
+  FileUp,
   FlaskConical,
   Orbit,
   ArrowRight,
@@ -88,6 +89,7 @@ import {
 import { useId, useRef, type CSSProperties, type ReactNode } from "react";
 import { areaOf } from "@/lib/data";
 const icons: Record<string, LucideIcon> = {
+  FileUp,
   ArrowUp,
   ArrowDown,
   Bold,
