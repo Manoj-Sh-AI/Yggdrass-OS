@@ -230,3 +230,14 @@ def test_debug_watch_registers_session_events_without_text():
         "metrics_collected",
         "close",
     } <= set(session.handlers)
+
+
+def test_voice_agent_name_defaults_and_can_be_overridden(monkeypatch):
+    from yggdress_app import local_runtime, voice
+
+    monkeypatch.delenv("YGGDRAS_VOICE_AGENT", raising=False)
+    assert voice.agent_name() == "yggdras-voice"
+    monkeypatch.setenv("YGGDRAS_VOICE_AGENT", "yggdras-voice-local")
+    assert voice.agent_name() == "yggdras-voice-local"
+    # The local runtime hands it on to the voice worker (clean_environment drops YGGDRAS_*).
+    assert local_runtime.voice_settings()["YGGDRAS_VOICE_AGENT"] == "yggdras-voice-local"

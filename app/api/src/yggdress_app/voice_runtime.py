@@ -1,3 +1,5 @@
+from . import voice
+
 """Voice adapters for the existing Yggdras role. Never a replacement memory engine."""
 
 import asyncio
@@ -24,11 +26,11 @@ class LiveKitTransport:
                     api.CreateRoomRequest(name=room, empty_timeout=60, max_participants=2)
                 )
                 existing = await client.agent_dispatch.list_dispatch(room)
-                if not any(d.agent_name == "yggdras-voice" for d in existing):
+                if not any(d.agent_name == voice.agent_name() for d in existing):
                     await client.agent_dispatch.create_dispatch(
                         api.CreateAgentDispatchRequest(
                             room=room,
-                            agent_name="yggdras-voice",
+                            agent_name=voice.agent_name(),
                             metadata=json.dumps(metadata or {"call_id": identifier}),
                         )
                     )

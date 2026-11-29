@@ -209,3 +209,11 @@ def focused(kind: str, *, now: datetime, sent_last_hour: int, duplicate: bool,
         return Verdict(ok, "starts within 10 minutes" if ok else "not imminent")
     ok = starts_at is not None and starts_at.date() == now.date()
     return Verdict(ok, "due today" if ok else "not due today")
+
+
+def agent_name() -> str:
+    """The voice agent's name on LiveKit. A local test run sets YGGDRAS_VOICE_AGENT so its
+    calls never reach the hosted worker (2026-11-29); hosted keeps the default."""
+    import os
+
+    return os.environ.get("YGGDRAS_VOICE_AGENT", "").strip() or "yggdras-voice"
