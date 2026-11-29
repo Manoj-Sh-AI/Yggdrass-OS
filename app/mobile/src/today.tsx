@@ -1,6 +1,7 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { DailyLogCard } from "./daily-log-card";
 import { TaskList } from "./task-list";
 import { duration as span, nowNext } from "./task-views";
 import { color, radius, space, text, touchMin, weight } from "./tokens";
@@ -100,6 +101,17 @@ function Header({
           </Text>
         )}
       </View>
+      <DailyLogCard
+        day={day}
+        timezone={timezone}
+        hour={Number(
+          new Intl.DateTimeFormat("en-GB", {
+            timeZone: timezone,
+            hour: "2-digit",
+            hourCycle: "h23",
+          }).format(new Date(now)),
+        )}
+      />
       <Pressable
         accessibilityRole="button"
         onPress={openNotes}

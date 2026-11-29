@@ -198,7 +198,23 @@ export type Review = {
   current?: Record<string, unknown> | null;
   blocked?: string;
 };
+/** Yggdras's daily log, built by code (2026-11-29); written only on Push to brain. */
+export type DailyLog = {
+  slug: string;
+  title: string;
+  summary: string;
+  facts: string[];
+};
 export const api = {
+  dailyLog: (day: string, timezone: string) =>
+    request<DailyLog>(
+      `application/daily-log?${new URLSearchParams({ day, timezone })}`,
+    ),
+  pushDailyLog: (day: string, timezone: string) =>
+    request<{ pushed: boolean; slug: string }>("application/daily-log/push", {
+      method: "POST",
+      body: JSON.stringify({ day, timezone }),
+    }),
   planning: (
     start: string,
     end: string,

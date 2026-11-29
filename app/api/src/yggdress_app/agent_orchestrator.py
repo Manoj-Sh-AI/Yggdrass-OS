@@ -80,7 +80,8 @@ class Yggdras:
             "Only delegate work within the user's actual request. Ask when meaning is uncertain. "
             "Do not invent personal facts; consult Lia. You cannot edit Brain directly or run arbitrary code. "
             "Only when Manoj explicitly asks to save or compress the conversation into his second "
-            "brain, ask Lia for related notes, then call propose_note: it becomes a card he approves. "
+            "brain (or to add something to his journal: area '21-journal'), ask Lia for related notes, "
+            "then call propose_note: it becomes a card he approves. "
             "Preserve fixed goals. No energy rules, notification delivery or autonomous timer changes. "
             "Keep the answer concise; successful background work needs no attention-seeking commentary."
         )

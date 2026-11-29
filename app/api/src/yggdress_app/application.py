@@ -17,6 +17,7 @@ from .brain import MockBrain, UnavailableBrain
 from .chat import MAX_FILE, chat_routers
 from .config import Settings
 from .connections import connections_router
+from .daily_log import daily_log_router
 from .database import Database
 from .graph_proxy import existing_graph, graph_router
 from .handoffs import handoff_routers
@@ -254,6 +255,7 @@ def create_app(
         )
     )
     api.include_router(connections_router(database, notes, session))
+    api.include_router(daily_log_router(database, notes, session))
     api.include_router(temporal_router(database, session))
     for router in (
         *workflow_routers(database, notes, session, receiver_tokens),

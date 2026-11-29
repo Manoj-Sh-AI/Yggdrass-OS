@@ -36,7 +36,9 @@ TOOL = {
     "description": (
         "Only when Manoj explicitly asks to save, compress or add this conversation (or a "
         "topic from it) to his second brain: draft ONE note in his note template. Use only "
-        "what was said in the conversation. Ask Lia first which existing notes it relates to "
+        "what was said in the conversation. For 'add this to my journal' use area "
+        "'21-journal' and a title like 'Journal · 29 Nov 2026'. "
+        "Ask Lia first which existing notes it relates to "
         "and pass their slugs as links. The note is shown to him as a card and saved only if "
         "he approves."
     ),
