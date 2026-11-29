@@ -83,7 +83,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         lookup=partial(ask_lia, agent_config.get("lia"), runtime.notes, brief.title),
         yggdras=CallYggdras(runtime, call_id),
         follow_up=follow_up,
-        actions=partial(act, database, call_id, schedule),
+        actions=partial(act, database, call_id, schedule, notes=runtime.notes),
     )  # fmt: skip
 
 

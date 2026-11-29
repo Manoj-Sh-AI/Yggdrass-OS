@@ -690,7 +690,10 @@ def snapshot(db, body: DateRange):
             ).fetchall(),
             "outcomes": db.execute(
                 "SELECT DISTINCT ON (item_kind,item_id,occurrence) item_kind,item_id,occurrence,outcome "
+                # Only Manoj's own answers (by voice or in the calendar): the automatic
+                # slot_end / after_retries marks must not hide a past item's yellow (2026-11-29).
                 "FROM app.item_outcomes WHERE occurrence BETWEEN %s AND %s "
+                "AND decided_by IN ('voice','follow_up') "
                 "ORDER BY item_kind,item_id,occurrence,at DESC",
                 (body.start, body.end),
             ).fetchall(),

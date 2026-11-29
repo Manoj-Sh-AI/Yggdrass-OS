@@ -231,7 +231,8 @@ def test_yes_starts_the_routine_task_and_an_event_is_only_acknowledged(calls):  
     with service.database.connect() as db:
         schedule = db.execute(
             "SELECT * FROM app.call_schedules WHERE kind='event_start'").fetchone()  # fmt: skip
-    assert act(service.database, None, schedule, "confirm_start", {})["started"] is False
+    # Since 2026-11-29 an event's "yes" starts a timer (a linked task), not only a note.
+    assert act(service.database, None, schedule, "confirm_start", {})["timer"] is True
     routine = client.post("/v1/application/planning/commands", json={
         "key": str(uuid4()), "op": "routine.create",
         "data": {"title": "Invented stretch", "objective": "Take a pause",
@@ -247,9 +248,11 @@ def test_yes_starts_the_routine_task_and_an_event_is_only_acknowledged(calls):  
             "SELECT * FROM app.call_schedules WHERE kind='routine' AND state='pending'"
         ).fetchone()
     assert rschedule and str(rschedule["source_id"]) == routine["id"]
+    # The event's timer (started above) is paused so the routine can run (2026-11-29).
     assert act(service.database, None, rschedule, "confirm_start", {}) == {
         "confirmed": True,
         "started": True,
+        "paused": "Invented pottery class",
     }
     with service.database.connect() as db:
         task = db.execute("SELECT state FROM app.tasks WHERE template_id=%s",
@@ -323,10 +326,10 @@ def test_yes_confirms_without_the_model_and_the_call_records_it(calls):  # noqa:
                         actions=lambda name, values: act(service.database, call["id"], schedule,
                                                          name, values, now=service.now))  # fmt: skip
     said = answerer.reply([{"role": "user", "content": "Yes."}])
-    assert said == "Confirmed. Invented test reminder is noted." and model.seen == []
+    assert said == "Done. Invented test reminder has started; the timer is running." and model.seen == []
     with service.database.connect() as db:
         summary = db.execute("SELECT summary FROM app.calls WHERE id=%s", (call["id"],)).fetchone()
-    assert summary["summary"] == "Confirmed Invented test reminder at 12:00."
+    assert summary["summary"] == "Started Invented test reminder at 12:00; the timer is running."
 
 
 @pytest.mark.parametrize("said", ["Bye", "Goodbye!", "End the call", "Okay, thanks, bye.",
@@ -501,7 +504,7 @@ def test_an_end_of_event_check_in_is_not_a_start_reminder_and_needs_no_lia(calls
                         summary=end_summary(item)), Model(), lookup=lambda q: {},
                         actions=lambda n, v: {})  # fmt: skip
     assert "mark it as started" not in answerer.opening()
-    assert answerer.opening().endswith("Is there anything to note, change or plan next?")
+    assert answerer.opening().endswith("Did you get it done? Anything to note for your journal?")
     assert answerer.announcement().startswith("Pardon the interruption, sir. Invented pottery")
 
 
@@ -604,3 +607,80 @@ def test_start_and_remove_buttons_on_the_call_do_what_the_voice_does(calls):  # 
         f"/v1/calls/{uuid4()}/reminder", json={"key": str(uuid4()), "action": "start"}
     )
     assert other.status_code == 404
+
+
+class FakeNotes:
+    """The Brain as the call sees it: a note store that records every write."""
+
+    def __init__(self):
+        self.notes, self.facts = {}, []
+        outer = self
+
+        class Http:
+            def call(self, method, path, body=None):
+                slug = path.split("/")[1]
+                if method == "GET":
+                    if slug not in outer.notes:
+                        raise LookupError(slug)
+                    return outer.notes[slug]
+                outer.facts.append((slug, body["line"]))
+                return {"done": True}
+
+        self.http = Http()
+
+    def create(self, owner, text, slug):
+        self.notes[slug] = {"text": text}
+        return {"note": {"slug": slug}}
+
+
+def test_start_on_an_event_runs_a_timer_and_everything_lands_in_the_journal(calls):  # noqa: F811
+    """Manoj, 2026-11-29: "Start it" starts a timer for the event; done, move and anything he
+    says on the call are saved at once and go into the day's journal (and so the graph)."""
+    client, service, clock = calls
+    event(client, clock, 5, title="Invented swim")
+    service.tick()
+    with service.database.connect() as db:
+        schedule = db.execute(
+            "SELECT * FROM app.call_schedules WHERE kind='event_start'").fetchone()  # fmt: skip
+    notes = FakeNotes()
+    run = lambda name, values: act(service.database, schedule["call_id"], schedule, name,
+                                   values, now=service.now, notes=notes)  # fmt: skip
+    started = run("confirm_start", {})
+    assert started["started"] is True and started["timer"] is True
+    from yggdress_app.call_briefs import spoken
+
+    assert "timer is running" in spoken(started, "Invented swim")
+    with service.database.connect() as db:
+        task = db.execute(
+            "SELECT t.* FROM app.event_task_links l JOIN app.tasks t ON t.id=l.task_id"
+        ).fetchone()
+        assert task["title"] == "Invented swim" and task["state"] == "in_progress"
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM app.execution_sessions WHERE task_id=%s AND ended_at IS NULL",
+                (task["id"],),
+            ).fetchone()["n"]
+            == 1
+        )
+    assert run("confirm_start", {})["started"] is True  # a second yes does not make a second task
+    assert run("journal", {"text": "The water was cold but I swam 20 lengths"})["journaled"]
+    moved = run("move", {"start": "23:30"})
+    assert moved["moved"] is True
+    assert run("finish", {"did_it": True, "note": "felt great"}) == {"recorded": "completed"}
+    with service.database.connect() as db:
+        assert db.execute("SELECT done FROM app.tasks WHERE id=%s", (task["id"],)).fetchone()[
+            "done"
+        ]
+        assert db.execute("SELECT count(*) AS n FROM app.event_task_links").fetchone()["n"] == 1
+        latest = db.execute(
+            "SELECT outcome FROM app.item_outcomes ORDER BY at DESC LIMIT 1").fetchone()  # fmt: skip
+        assert latest["outcome"] == "completed"
+    day = service.now().date().isoformat()
+    slugs = {slug for slug, _ in notes.facts}
+    assert slugs == {f"journal-{day}"} and f"journal-{day}" in notes.notes
+    lines = [line for _, line in notes.facts]
+    assert any(line.startswith("Started Invented swim at") for line in lines)
+    assert any("20 lengths" in line for line in lines)
+    assert any(line.startswith("Moved Invented swim to") for line in lines)
+    assert any("done. felt great" in line for line in lines)
+    assert all(line.endswith(f"(src: call, {day})") for line in lines)
