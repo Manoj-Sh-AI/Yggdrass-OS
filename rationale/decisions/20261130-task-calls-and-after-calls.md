@@ -9,7 +9,10 @@ Date: 2026-11-30. Decided by: Manoj, after a task he added did not ring.
   them and they are ignored.
 - **Tasks ring.** A task with a deadline rings 5 minutes before its work slot. The slot ends
   at the deadline and starts the estimate earlier (deadline 20:30, 15 min: slot 20:15–20:30,
-  call 20:10). A "Task deadlines" switch, on by default (migration 048). Routine occurrences
+  call 20:10). A "Task deadlines" switch, on by default. Its column comes in a follow-up release
+  (migration 048, expand-contract): an older server rejects a settings save that carries a
+  column it does not know, so this release works without it and task calls stay on until
+  then. Routine occurrences
   still ring as routines; a task linked to an event rings with the event. Remove on a task
   call skips the task.
 - **After-calls.** Events and tasks ring 5 minutes after they end. When another item starts

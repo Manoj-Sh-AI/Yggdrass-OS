@@ -50,19 +50,19 @@ def test_a_task_rings_five_minutes_before_its_work_slot(calls):  # noqa: F811
         )
 
 
-def test_the_tasks_switch_turns_task_calls_off_and_old_phones_keep_it(calls):  # noqa: F811
+def test_before_the_switch_column_settings_save_and_tasks_ring(calls):  # noqa: F811
+    """Expand-contract: this release runs before migration 048 adds the Tasks column."""
     client, service, clock = calls
     pref = client.get("/v1/calls/preferences").json()
     assert pref["tasks"] is True
     body = {k: v for k, v in pref.items() if k != "singleton"}
-    assert client.put("/v1/calls/preferences", json={**body, "tasks": False}).status_code == 200
-    old_phone = {k: v for k, v in body.items() if k != "tasks"}
-    old_phone["version"] += 1
-    assert client.put("/v1/calls/preferences", json=old_phone).status_code == 200
-    assert client.get("/v1/calls/preferences").json()["tasks"] is False  # kept
+    assert client.put("/v1/calls/preferences", json=body).status_code == 200
+    without = {k: v for k, v in body.items() if k != "tasks"}  # an older phone
+    without["version"] += 1
+    assert client.put("/v1/calls/preferences", json=without).status_code == 200
     make_task(client, clock)
     service.tick()
-    assert schedules(service) == []
+    assert [s for s in schedules(service) if s["kind"] == "event_start"]
 
 
 def test_started_or_done_tasks_do_not_ring(calls):  # noqa: F811

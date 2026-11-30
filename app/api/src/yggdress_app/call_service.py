@@ -743,22 +743,21 @@ def call_router(service, session):
     def preferences(_=authenticated):
         with service.database.connect() as db:
             pref = service.preferences(db)
-            return {k: v for k, v in pref.items() if k not in ("quiet_start", "quiet_end")}
+            # Before migration 048 there is no tasks column: task calls are on (2026-11-30).
+            return {"tasks": True, **{k: v for k, v in pref.items()
+                                      if k not in ("quiet_start", "quiet_end")}}  # fmt: skip
 
     @r.put("/preferences")
     def save_preferences(body: Preferences, _=authenticated):
         with service.database.connect() as db:
+            # Expand-contract: the Tasks switch is saved once migration 048 adds its column.
+            tasks = ",tasks=coalesce(%s,tasks)" if "tasks" in service.preferences(db) else ""
+            values = [body.scheduled, body.calendar_starts, body.calendar_ends, body.routines]
             row = db.execute(
-                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,tasks=coalesce(%s,tasks),timezone=%s,version=version+1 WHERE version=%s RETURNING version",
-                (
-                    body.scheduled,
-                    body.calendar_starts,
-                    body.calendar_ends,
-                    body.routines,
-                    body.tasks,
-                    body.timezone,
-                    body.version,
-                ),
+                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,"
+                "routines=%s" + tasks + ",timezone=%s,version=version+1 WHERE version=%s "
+                "RETURNING version",
+                (*values, *([body.tasks] if tasks else []), body.timezone, body.version),
             ).fetchone()
             if not row:
                 raise HTTPException(409, "Call preferences changed. Refresh before saving.")
