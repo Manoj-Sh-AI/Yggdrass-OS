@@ -573,6 +573,7 @@ export function Calls() {
               "calendar_starts",
               "calendar_ends",
               "routines",
+              "tasks",
             ] as const
           ).map((key) => (
             <View key={key} style={styles.row}>
@@ -583,6 +584,7 @@ export function Calls() {
                     calendar_starts: "Calendar starts",
                     calendar_ends: "Calendar ends",
                     routines: "Routine times",
+                    tasks: "Task deadlines",
                   }[key]
                 }
               </Text>

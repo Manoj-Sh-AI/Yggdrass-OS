@@ -63,6 +63,7 @@ beforeEach(() => {
     calendar_starts: true,
     calendar_ends: true,
     routines: true,
+    tasks: true,
     timezone: "Europe/Berlin",
   });
 });
@@ -133,6 +134,7 @@ test("preference failures preserve the entered timezone and show the error", asy
     </CallProvider>,
   );
   expect(screen.queryByLabelText("Quiet hours end (HH:mm)")).toBeNull(); // no quiet hours
+  expect(await screen.findByText("Task deadlines")).toBeTruthy(); // the Tasks switch
   const input = await screen.findByLabelText("Call timezone");
   fireEvent.changeText(input, "Europe/London");
   fireEvent.press(screen.getByText("Save call preferences"));

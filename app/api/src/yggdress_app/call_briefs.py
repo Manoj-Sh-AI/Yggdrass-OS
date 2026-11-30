@@ -132,9 +132,33 @@ def _routine_start(db, template, task, day, schedule) -> datetime:
     return schedule["due_at"] + LEAD
 
 
+SOURCES = ("event", "routine", "task")  # what a reminder call can be about
+
+
+def task_slot(task) -> tuple[datetime, datetime]:
+    """A task's work slot (Manoj, 2026-11-30): it ends at its deadline and starts its
+    estimate earlier (deadline 20:30, 15 min -> 20:15-20:30; no estimate -> 20:30)."""
+    end = task["deadline_at"]
+    return end - timedelta(minutes=int(task.get("estimated_minutes") or 0)), end
+
+
 def item_for(db, schedule) -> dict | None:
     """The scheduled item as it is now: kind, title, description, start, task id."""
     kind, source_id = schedule["source_type"], schedule["source_id"]
+    if kind == "task":
+        row = db.execute(
+            "SELECT * FROM app.tasks WHERE id=%s AND NOT done AND state<>'skipped' "
+            "AND deadline_at IS NOT NULL",
+            (source_id,),
+        ).fetchone()
+        if row:
+            starts, ends = task_slot(row)
+            return {"kind": "task", "id": row["id"], "title": row["title"],
+                    "description": row["description"], "objective": row["objective"],
+                    "expected_minutes": row["estimated_minutes"],
+                    "starts_at": starts, "ends_at": ends,
+                    "timezone": row["timezone"], "task_id": row["id"]}  # fmt: skip
+        return None
     if kind == "event":
         row = db.execute(
             "SELECT * FROM app.calendar_events WHERE id=%s AND NOT cancelled", (source_id,)
@@ -344,7 +368,8 @@ class BriefPreparer:
             self.store.prune(db, self.now())
             return db.execute(
                 "SELECT s.* FROM app.call_schedules s LEFT JOIN app.call_briefs b ON b.source_key=s.source_key "
-                "WHERE s.state='pending' AND s.source_type IN ('event','routine') AND s.kind<>'event_end' "
+                "WHERE s.state='pending' AND s.source_type IN ('event','routine','task') "
+                "AND s.kind<>'event_end' "
                 "AND s.source_key LIKE 'auto:%%' "
                 "AND s.due_at <= %s AND b.source_key IS NULL ORDER BY s.due_at LIMIT 5",
                 # due_at is the ring time (start - LEAD); prepare from start - 10 min.
@@ -503,7 +528,7 @@ TOOLS = [
     {"name": "end_call", "description": "Manoj wants to end the call: say goodbye and hang up.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "remove_item", "description": "Manoj wants this reminded item removed (an event "
-     "is removed; a routine is skipped for this day only). It is read back for his yes first.",
+     "is removed; a task is skipped; a routine is skipped for this day only). It is read back for his yes first.",
      "input_schema": {"type": "object", "properties": {}}},
     {"name": "ask_lia", "description": "Ask Lia, Manoj's librarian, a question the briefing "
      "does not cover. Read-only. Slow: 6-15 seconds.", "input_schema": {"type": "object",
@@ -814,6 +839,8 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
                         "SELECT version FROM app.calendar_events WHERE id=%s", (item["id"],)
                     ).fetchone()
                     run_command(db, "event.remove", item["id"], row["version"])
+                elif item["kind"] == "task":
+                    call_work.skip_task(db, item["id"])
                 else:
                     template = db.execute(
                         "SELECT version FROM app.routine_templates WHERE id=%s", (item["id"],)

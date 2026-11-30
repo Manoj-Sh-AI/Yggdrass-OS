@@ -61,7 +61,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
 
     with database.connect() as db:
         schedule, brief = BriefStore().for_call(db, call_id)
-        if not schedule or schedule["source_type"] not in ("event", "routine"):
+        if not schedule or schedule["source_type"] not in ("event", "routine", "task"):
             return None
         if brief is None or is_end(schedule):
             item = item_for(db, schedule)

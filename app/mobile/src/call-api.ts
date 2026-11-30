@@ -32,6 +32,8 @@ export type CallPreferences = {
   calendar_starts: boolean;
   calendar_ends: boolean;
   routines: boolean;
+  /** Tasks with a deadline ring before their slot (2026-11-30). */
+  tasks: boolean;
   timezone: string;
 };
 const pending = new Map<string, string>();

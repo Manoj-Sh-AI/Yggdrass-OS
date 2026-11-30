@@ -74,7 +74,7 @@ def after_missed(db, call, now: datetime) -> str | None:
     if (
         not schedule
         or schedule["kind"] not in RETRYABLE
-        or schedule["source_type"] not in ("event", "routine")
+        or schedule["source_type"] not in ("event", "routine", "task")
         or not schedule["source_key"]
     ):
         return None

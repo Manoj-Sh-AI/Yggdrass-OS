@@ -36,6 +36,8 @@ class Preferences(Model):
     calendar_starts: bool = True
     calendar_ends: bool = True
     routines: bool = True
+    # None: an older phone that has no Tasks switch yet; the saved value is kept.
+    tasks: bool | None = None
     timezone: str = "Europe/Berlin"
     # Quiet hours are gone (Manoj, 2026-11-30): calls ring at any hour. Phones on an older
     # build still send these two; they are accepted and ignored until the columns go.
@@ -305,6 +307,25 @@ class CallService:
                                 row["version"],
                             )
                         )
+        if pref["scheduled"] and pref.get("tasks", True):
+            from .call_briefs import task_slot
+
+            # Tasks with a deadline (Manoj, 2026-11-30): ring LEAD before the work slot.
+            # Routine occurrences ring as routines; a task linked to an event rings with it.
+            for row in db.execute(
+                "SELECT t.id,t.version,t.deadline_at,t.estimated_minutes,t.state FROM app.tasks t "
+                "WHERE NOT t.done AND t.state NOT IN ('skipped','completed','in_progress') "
+                "AND t.template_id IS NULL AND t.deadline_at IS NOT NULL "
+                "AND t.deadline_at > %s AND t.deadline_at < %s "
+                "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
+                (now - timedelta(minutes=2), horizon),
+            ).fetchall():
+                start, _ = task_slot(row)
+                family = f"auto:task:{row['id']}"
+                candidates.append(
+                    (family + f":{row['version']}", family, "event_start", early(start),
+                     "task", row["id"], row["version"])
+                )  # fmt: skip
         if pref["scheduled"] and pref["routines"]:
             for template in db.execute(
                 "SELECT * FROM app.routine_templates WHERE active ORDER BY id"
@@ -399,13 +420,13 @@ class CallService:
     def record_late(self, db, pref):
         """Reminders more than 2 minutes overdue (the laptop slept, the app was off, voice
         was down) are never dropped silently: each still-current one becomes a missed call."""
-        from .call_briefs import item_for
+        from .call_briefs import SOURCES, item_for
 
         for schedule in db.execute(
             "SELECT * FROM app.call_schedules WHERE state='pending' AND due_at<%s FOR UPDATE",
             (self.now() - timedelta(minutes=2),),
         ).fetchall():
-            current = schedule["source_type"] not in ("event", "routine") or item_for(db, schedule)
+            current = schedule["source_type"] not in SOURCES or item_for(db, schedule)
             missed = self.missed(db, schedule) if current else None
             db.execute(
                 "UPDATE app.call_schedules SET state='cancelled',call_id=%s WHERE id=%s",
@@ -428,9 +449,9 @@ class CallService:
 
     def reason(self, db, schedule):
         """What the ringing screen says. Shown only to signed-in clients; pushes stay generic."""
-        from .call_briefs import _zone, item_for
+        from .call_briefs import SOURCES, _zone, item_for
 
-        item = item_for(db, schedule) if schedule["source_type"] in ("event", "routine") else None
+        item = item_for(db, schedule) if schedule["source_type"] in SOURCES else None
         if not item:
             return "Yggdras check-in"
         # "Swim session · starts 09:30": what and when, at a glance (2026-11-29). The phone
@@ -716,12 +737,13 @@ def call_router(service, session):
     def save_preferences(body: Preferences, _=authenticated):
         with service.database.connect() as db:
             row = db.execute(
-                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,timezone=%s,version=version+1 WHERE version=%s RETURNING version",
+                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,tasks=coalesce(%s,tasks),timezone=%s,version=version+1 WHERE version=%s RETURNING version",
                 (
                     body.scheduled,
                     body.calendar_starts,
                     body.calendar_ends,
                     body.routines,
+                    body.tasks,
                     body.timezone,
                     body.version,
                 ),
