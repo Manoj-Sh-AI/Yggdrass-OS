@@ -126,3 +126,57 @@ def test_the_call_briefing_carries_only_the_last_five_lines():
     briefing = answerer.system()[1]["text"]
     assert '"recent_journal": ["2026-11-09: line 9"' in briefing
     assert "line 4" not in briefing and "line 5" in briefing
+
+
+class Rows:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def fetchall(self):
+        return self.rows
+
+
+class DayDB:
+    """The day's records as day_targets reads them: one completed task in Health, linked to
+    the swimming note; one event outcome in a user folder (no hub)."""
+
+    def execute(self, sql, params=()):
+        if "FROM app.tasks" in sql:
+            return Rows([{"id": "t1", "area": "05-health"}])
+        if "FROM app.calendar_events" in sql:
+            return Rows([{"id": "e1", "area": "20-mine"}])
+        if "task_note_links" in sql:
+            return Rows([{"external_id": "swimming"}])
+        return Rows([])
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
+class Database:
+    def connect(self):
+        return DayDB()
+
+
+def test_a_pushed_log_joins_the_mesh_and_chains_to_yesterdays():
+    from yggdress_app.daily_log import weave
+
+    b = brain()
+    b.notes["journal-2026-11-30"] = {"slug": "journal-2026-11-30", "type": "journal", "body": ""}
+    b.notes["yggdras-log-2026-11-29"] = {"slug": "yggdras-log-2026-11-29", "type": "concept",
+                                         "body": ""}  # fmt: skip
+    b.notes["yggdras-log-2026-11-30"] = {"slug": "yggdras-log-2026-11-30", "type": "concept",
+                                         "body": ""}  # fmt: skip
+    catalogue = call_work._catalogue(b)
+    linked = weave(Database(), b, "yggdras-log-2026-11-30", date(2026, 11, 30), "UTC", catalogue)
+    assert set(linked) == {"swimming", "hub-health", "journal-2026-11-30"}
+    assert ("yggdras-log-2026-11-30", "about", "swimming") in b.links
+    assert ("yggdras-log-2026-11-30", "about", "hub-health") in b.links
+    assert ("yggdras-log-2026-11-30", "about", "journal-2026-11-30") in b.links
+    assert ("yggdras-log-2026-11-29", "precedes", "yggdras-log-2026-11-30") in b.links
+    # Run again (the backfill is safe to repeat): no duplicate links.
+    weave(Database(), b, "yggdras-log-2026-11-30", date(2026, 11, 30), "UTC", catalogue)
+    assert len(b.links) == len(set(b.links))

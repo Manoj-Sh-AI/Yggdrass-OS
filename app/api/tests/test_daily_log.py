@@ -37,6 +37,11 @@ def test_the_log_says_what_happened_and_is_written_only_on_push(signed_in):
     pushed = client.post("/v1/application/daily-log/push", json={"day": today, "timezone": "UTC"})
     assert pushed.status_code == 200, pushed.text
     assert log["slug"] in brain.notes
+    assert log["pushed"] is False
+    again = client.get("/v1/application/daily-log", params={"day": today, "timezone": "UTC"})
+    assert again.json()["pushed"] is True  # the card stops sitting on Today
+    twice = client.post("/v1/application/daily-log/push", json={"day": today, "timezone": "UTC"})
+    assert twice.status_code == 200 and twice.json()["pushed"] is True
     assert (
         client.get(
             "/v1/application/daily-log", params={"day": today, "timezone": "Mars/Base"}
