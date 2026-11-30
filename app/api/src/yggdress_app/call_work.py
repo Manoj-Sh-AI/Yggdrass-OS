@@ -264,13 +264,71 @@ def journal(notes, day: date, line: str, about=(), area: str | None = None) -> b
             if target and (not known or target in known):
                 _link(notes, slug, target, "about", existing)
         if made:
-            earlier = sorted(n["slug"] for n in catalogue
-                             if JOURNAL_SLUG.match(n.get("slug") or "") and n["slug"] < slug)  # fmt: skip
-            if earlier:
-                _link(notes, earlier[-1], slug, "precedes", set())
+            chain(notes, catalogue, slug, JOURNAL_SLUG)
         return True
     except Exception:  # noqa: BLE001 -- the Brain is down: never break the call for it
         return False
+
+
+def chain(notes, catalogue: list[dict], slug: str, pattern: re.Pattern) -> None:
+    """Link the newest earlier dated note of the same kind `precedes` this one."""
+    earlier = sorted(n["slug"] for n in catalogue
+                     if pattern.match(n.get("slug") or "") and n["slug"] < slug)  # fmt: skip
+    if earlier:
+        _link(notes, earlier[-1], slug, "precedes", outgoing(notes, earlier[-1]))
+
+
+def outgoing(notes, slug: str) -> set:
+    """The (verb, target) links a note already has, so a rerun adds none twice."""
+    try:
+        current = notes.http.call("GET", f"note/{slug}") or {}
+    except Exception:  # noqa: BLE001 -- unknown: the Brain's own checks still apply
+        return set()
+    return {(o.get("verb"), o.get("to")) for o in current.get("outgoing", [])}
+
+
+def link_about(notes, catalogue: list[dict], slug: str, targets, existing=None) -> list[str]:
+    """`about` links from a dated note to each target that exists. Returns those linked."""
+    known = {n.get("slug") for n in catalogue}
+    existing = set() if existing is None else existing
+    done = []
+    for target in dict.fromkeys(t for t in targets if t):
+        if target != slug and (not known or target in known):
+            _link(notes, slug, target, "about", existing)
+            if ("about", target) in existing:
+                done.append(target)
+    return done
+
+
+def day_targets(db, start, end) -> list[str]:
+    """The notes a day's work touched (Manoj, 2026-11-30): notes linked to the tasks and
+    events that had an outcome or were completed in [start, end), and their folders' hubs."""
+    tasks = db.execute(
+        "SELECT t.id, t.area FROM app.tasks t WHERE (t.completed_at >= %s AND t.completed_at < %s) "
+        "OR t.id IN (SELECT item_id FROM app.item_outcomes WHERE item_kind='task' "
+        "AND at >= %s AND at < %s) "
+        "OR t.id IN (SELECT l.task_id FROM app.event_task_links l JOIN app.item_outcomes o "
+        "ON o.item_kind='event' AND o.item_id=l.event_id WHERE o.at >= %s AND o.at < %s) LIMIT 40",
+        (start, end, start, end, start, end),
+    ).fetchall()
+    events = db.execute(
+        "SELECT e.id, to_jsonb(e)->>'area' AS area FROM app.calendar_events e "
+        "WHERE e.id IN (SELECT item_id FROM app.item_outcomes WHERE item_kind='event' "
+        "AND at >= %s AND at < %s) LIMIT 40",
+        (start, end),
+    ).fetchall()
+    out: list[str] = []
+    for table, column, rows in (("task_note_links", "task_id", tasks),
+                                ("event_note_links", "event_id", events)):  # fmt: skip
+        for row in rows:
+            for ref in db.execute(
+                f"SELECT n.external_id FROM app.{table} l JOIN app.note_refs n "
+                f"ON n.id=l.note_ref_id WHERE l.{column}=%s AND n.source='brain' LIMIT 10",
+                (row["id"],),
+            ).fetchall():
+                out.append(ref["external_id"])
+    out += [hub_for(row["area"]) for row in [*tasks, *events]]
+    return list(dict.fromkeys(t for t in out if t))
 
 
 def _lines(body: str) -> list[str]:

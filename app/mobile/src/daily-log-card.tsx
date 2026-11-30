@@ -1,4 +1,5 @@
 import { Feather } from "@expo/vector-icons";
+import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { api, type DailyLog } from "./api";
@@ -6,6 +7,8 @@ import { color, radius, space, text, touchMin, weight } from "./tokens";
 
 /** From 18:00 the Today page offers Yggdras's log of the day as a card (2026-11-29). */
 export const LOG_HOUR = 18;
+/** The day whose log Manoj deleted, so it stays gone after the app reopens. */
+const HIDDEN = "yggdras.mobile.daily-log-hidden";
 
 export function DailyLogCard({
   day,
@@ -23,10 +26,19 @@ export function DailyLogCard({
   const [error, setError] = useState("");
   useEffect(() => {
     if (hour < LOG_HOUR) return;
-    void api
-      .dailyLog(day, timezone)
-      .then(setLog)
-      .catch(() => setLog(null));
+    let live = true;
+    void Promise.resolve()
+      .then(() => SecureStore.getItemAsync(HIDDEN))
+      .catch(() => null)
+      .then((hidden) => (hidden === day ? null : api.dailyLog(day, timezone)))
+      .then((next) => {
+        // Pushed already (here, or on another device): nothing left to offer.
+        if (live) setLog(next && !next.pushed ? next : null);
+      })
+      .catch(() => live && setLog(null));
+    return () => {
+      live = false;
+    };
   }, [day, timezone, hour]);
   if (!log || state === "deleted") return null;
   if (state === "saved")
@@ -79,7 +91,12 @@ export function DailyLogCard({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          onPress={() => setState("deleted")}
+          onPress={() => {
+            setState("deleted");
+            void Promise.resolve()
+              .then(() => SecureStore.setItemAsync(HIDDEN, day))
+              .catch(() => undefined);
+          }}
           style={local.button}
         >
           <Feather name="trash-2" size={16} color={color.text} />

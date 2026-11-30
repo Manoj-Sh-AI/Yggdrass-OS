@@ -204,6 +204,8 @@ export type DailyLog = {
   title: string;
   summary: string;
   facts: string[];
+  /** Already in the Brain: the card no longer offers it (2026-11-30). */
+  pushed?: boolean;
 };
 /** A Notes folder (a Brain area); its colour comes from folder-colors (2026-11-29). */
 export type Folder = {

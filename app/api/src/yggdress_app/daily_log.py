@@ -9,6 +9,7 @@ a card; it is written into the "Yggdras log" folder only when Manoj presses Push
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -16,9 +17,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
+from . import call_work
 from .planning_models import Model
 
 FOLDER = "20-yggdras-log"
+LOG_SLUG = re.compile(r"^yggdras-log-\d{4}-\d{2}-\d{2}$")
 OUTCOME = {"started": "started", "removed": "removed", "completed": "done", "snoozed": "snoozed",
            "not_done": "not done", "not_answered": "not answered"}  # fmt: skip
 
@@ -75,7 +78,9 @@ def facts(data: dict) -> list[str]:
     return out
 
 
-def note(day: date, lines: list[str]) -> dict:
+def note(day: date, lines: list[str], written: list[str] | None = None) -> dict:
+    """The log note. `written` is the fact lines as stored (with [[mentions]]); the card
+    shows the plain `lines`."""
     slug = f"yggdras-log-{day.isoformat()}"
     title = f"Yggdras log · {day.strftime('%d %b %Y')}"
     summary = (
@@ -103,13 +108,30 @@ def note(day: date, lines: list[str]) -> dict:
             "",
             "## Facts",
             "",
-            *[f"- {line} (src: yggdras-log, {day.isoformat()})" for line in lines],
+            *[f"- {line} (src: yggdras-log, {day.isoformat()})" for line in (written or lines)],
             "",
             "## Links",
             "",
         ]
     )
     return {"slug": slug, "title": title, "summary": summary, "facts": lines, "text": text}
+
+
+def weave(database, notes, slug: str, day: date, timezone: str, catalogue: list[dict]):
+    """Join the log to the mesh (Manoj, 2026-11-30): about the notes and hubs the day's
+    work touched and the day's journal; the previous log precedes it. Returns the targets."""
+    start, end = _window(day, timezone)
+    with database.connect() as db:
+        targets = call_work.day_targets(db, start, end)
+    linked = call_work.link_about(
+        notes,
+        catalogue,
+        slug,
+        [*targets, call_work.journal_slug(day)],
+        call_work.outgoing(notes, slug),
+    )
+    call_work.chain(notes, catalogue, slug, LOG_SLUG)
+    return linked
 
 
 class Push(Model):
@@ -129,14 +151,37 @@ def daily_log_router(database, notes, session):
         with database.connect() as db:
             return note(day, facts(collect(db, day, timezone)))
 
+    def in_brain(slug: str) -> bool:
+        """True once the day's log is a note, so the card stops offering it (2026-11-30)."""
+        from .notes_proxy import NotesError, slug_path
+
+        try:
+            notes.http.call("GET", slug_path(slug))
+        except NotesError:  # 404, or the Brain is down: offer the card; Push says why
+            return False
+        return True
+
     @router.get("")
     def preview(day: date, timezone: str = "Europe/Berlin"):
-        return build(day, timezone)
+        log = build(day, timezone)
+        return {**log, "pushed": in_brain(log["slug"])}
 
     @router.post("/push")
     def push(body: Push):
         log = build(body.day, body.timezone)
+        if in_brain(log["slug"]):  # pressed twice, or on two devices: already there
+            return {"pushed": True, "slug": log["slug"], "note": {}}
+        try:
+            catalogue = call_work._catalogue(notes)
+        except Exception:  # noqa: BLE001 -- no mentions or links; the note still lands
+            catalogue = []
+        written = [call_work.with_mentions(line, catalogue, {log["slug"]}) for line in log["facts"]]
+        log = note(body.day, log["facts"], written)
         out = notes.create("daily-log", log["text"], log["slug"])
+        try:
+            weave(database, notes, log["slug"], body.day, body.timezone, catalogue)
+        except Exception:  # noqa: BLE001, S110 -- links are a bonus; the log is saved
+            pass
         return {"pushed": True, "slug": log["slug"], "note": (out or {}).get("note", {})}
 
     return router
