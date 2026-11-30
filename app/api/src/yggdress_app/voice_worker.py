@@ -52,6 +52,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         BriefStore,
         act,
         ask_lia,
+        clarify_level,
         end_summary,
         fallback_summary,
         is_end,
@@ -85,7 +86,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         slugs = linked_slugs(db, current) if current else []
         # The item that just ended, whose after-call gave way to this one (2026-11-30).
         previous = None
-        if current and not is_end(schedule):
+        if current and not is_end(schedule) and not clarify_level(schedule["source_key"]):
             pref = db.execute("SELECT * FROM app.call_preferences").fetchone() or {}
             previous = previous_item(db, current, events=pref.get("calendar_ends", True),
                                      tasks=pref.get("tasks", True))  # fmt: skip
@@ -155,6 +156,26 @@ def watch_session(audio):
     audio.on("metrics_collected", metrics)
 
 
+def hang_up_words(database, call_id, call_llm, words: str, history) -> dict:
+    """Act on what he said as he hung up, or ring back to ask (call_briefs.after_hang_up).
+    A call he started himself has no item to act on: the words go on its record."""
+    from .call_briefs import _note, after_hang_up
+
+    focus = call_llm.answerer
+    if focus is None:
+        with database.connect() as db:
+            _note(db, call_id, f"Heard as you hung up: {words}")
+        return {"noted": True}
+    asked = next((m["content"] for m in reversed(history)
+                  if m["role"] == "assistant" and isinstance(m["content"], str)),
+                 focus.first_words())  # fmt: skip
+    pending = focus.yggdras is not None and focus.yggdras.pending()
+    return after_hang_up(database, call_id, focus.schedule, words, actions=focus.actions,
+                         title=focus.brief.title, asked=asked,
+                         asking="pending" if pending else focus.asking,
+                         previous=focus.previous, model=focus.model)  # fmt: skip
+
+
 async def voice_session(ctx):
     try:
         metadata = json.loads(ctx.job.metadata)
@@ -208,6 +229,7 @@ async def voice_session(ctx):
         asyncio.get_running_loop().create_task(later())
 
     call_llm = CallLLM(runtime, identifier, history, hang_up, answerer)
+    finals: list[str] = []  # every final transcript of his speech, answered or not
     with database.connect() as db:
         # Reminders already on this call (the one that rang it) are not announced again.
         announced = {r["id"] for r in db.execute(
@@ -249,6 +271,11 @@ async def voice_session(ctx):
     if os.environ.get("YGGDRAS_VOICE_DEBUG") == "1":
         watch_session(audio)
 
+    @audio.on("user_input_transcribed")
+    def on_heard(event):
+        if getattr(event, "is_final", False) and str(getattr(event, "transcript", "")).strip():
+            finals.append(str(event.transcript))
+
     @audio.on("error")
     def on_audio_error(event):
         if getattr(event.error, "recoverable", False):
@@ -289,6 +316,23 @@ async def voice_session(ctx):
                 "WHERE call_id=%s AND state='rung' AND NOT (id = ANY(%s))",
                 (identifier, list(announced)),
             )
+        # He hung up right after speaking (Manoj, 2026-11-30): a turn still running finishes
+        # first (never act twice); words no turn answered are acted on, or asked again.
+        for _ in range(30):
+            if not call_llm.busy:
+                break
+            await asyncio.sleep(0.5)
+        from .call_briefs import unheard
+
+        words = unheard(finals, call_llm.handled)
+        if words:
+            try:
+                await asyncio.to_thread(hang_up_words, database, identifier, call_llm, words,
+                                        history)  # fmt: skip
+            except Exception as exc:  # noqa: BLE001 -- never log his words
+                logging.getLogger("yggdras.voice").error(
+                    "hang-up handling failed: %s", type(exc).__name__
+                )
         # Summaries stay in app storage; raw audio/transcripts are not retained.
         summary = await asyncio.to_thread(runtime.summarize, history)
         with database.connect() as db:

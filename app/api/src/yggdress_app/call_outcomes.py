@@ -71,6 +71,14 @@ def after_missed(db, call, now: datetime) -> str | None:
         "SELECT * FROM app.call_schedules WHERE call_id=%s ORDER BY due_at DESC LIMIT 1",
         (call["id"],),
     ).fetchone()
+    from .call_briefs import CLARIFY, CLARIFY_AFTER, clarify_level, ring_back
+
+    if schedule and clarify_level(schedule["source_key"]):
+        # A ring-back went unanswered: once more 5 minutes later, then the question waits
+        # on the call record (Manoj, 2026-11-30).
+        question = str(schedule["reason"]).removeprefix(CLARIFY)
+        out = ring_back(db, call["id"], schedule, question, now + CLARIFY_AFTER[1])
+        return f"clarify {out['ring_back']}" if "ring_back" in out else "open question"
     if (
         not schedule
         or schedule["kind"] not in RETRYABLE

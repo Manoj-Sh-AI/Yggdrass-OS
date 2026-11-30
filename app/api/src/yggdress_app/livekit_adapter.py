@@ -29,6 +29,8 @@ class CallLLM(llm.LLM):
         self.hang_up = hang_up
         self.answerer = answerer  # call_briefs.Answerer while a reminder is in focus
         self.wants_end = False  # set by a turn; hang_up() runs on the event loop
+        self.handled: list[str] = []  # his words that a turn answered (2026-11-30)
+        self.busy = 0  # turns still running; the hang-up check waits for them
 
     @property
     def model(self):
@@ -67,7 +69,18 @@ class CallStream(llm.LLMStream):
             )
             loop.call_soon_threadsafe(self._event_ch.send_nowait, chunk)
 
-        answer = await asyncio.to_thread(answer_turn, owner, text, send)
+        def run():
+            # Counted in the thread itself: a shutdown can cancel the await, not the thread.
+            try:
+                out = answer_turn(owner, text, send)
+                if out is not None:
+                    owner.handled.append(text)
+                return out
+            finally:
+                owner.busy -= 1
+
+        owner.busy += 1
+        answer = await asyncio.to_thread(run)
         if answer is None:
             return
         owner.history.extend(

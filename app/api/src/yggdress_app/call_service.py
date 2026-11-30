@@ -464,6 +464,8 @@ class CallService:
         item = item_for(db, schedule) if schedule["source_type"] in SOURCES else None
         if not item:
             return "Yggdras check-in"
+        if str(schedule.get("reason") or "").startswith("Clarify: "):
+            return f"{item['title']} · a quick question"
         # "Swim session · starts 09:30": what and when, at a glance (2026-11-29). The phone
         # shows Start and Remove only on a "starts" call.
         if schedule.get("kind") == "event_end":
