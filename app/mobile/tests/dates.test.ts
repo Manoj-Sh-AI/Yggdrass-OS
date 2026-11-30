@@ -28,3 +28,28 @@ test("clock changes never silently shift or choose ambiguous times", () => {
     "occurs twice",
   );
 });
+
+describe("formatter", () => {
+  it("reuses one Intl formatter per locale and options (slow to create on Android)", () => {
+    const { formatter, formatDate } = require("../src/dates");
+    const a = formatter("en-GB", {
+      timeZone: "Europe/Berlin",
+      hour: "2-digit",
+    });
+    const b = formatter("en-GB", {
+      timeZone: "Europe/Berlin",
+      hour: "2-digit",
+    });
+    expect(a).toBe(b);
+    expect(formatter("en-GB", { hour: "2-digit" })).not.toBe(a);
+    const at = new Date("2026-11-29T20:30:00Z");
+    expect(
+      formatDate(at, "en-GB", {
+        timeZone: "Europe/Berlin",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+      }),
+    ).toBe("21:30");
+  });
+});

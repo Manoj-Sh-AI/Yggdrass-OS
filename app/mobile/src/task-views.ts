@@ -3,7 +3,14 @@
  * Reminders, Todoist, Structured): Today, Upcoming, Inbox and Done, with calendar events shown
  * read-only next to tasks so everything to do is in one list. Pure functions: no React.
  */
-import { addDays, dayKey, overlapsDay, taskDay } from "./dates";
+import {
+  addDays,
+  dayKey,
+  overlapsDay,
+  taskDay,
+  formatter,
+  formatDate,
+} from "./dates";
 import type { Snapshot, Task, TimedItem } from "./types";
 
 export type View = "today" | "upcoming" | "inbox" | "done";
@@ -26,7 +33,7 @@ export const EVENING = 17;
 
 function hourIn(instant: string, timezone: string) {
   return Number(
-    new Intl.DateTimeFormat("en-GB", {
+    formatter("en-GB", {
       timeZone: timezone,
       hour: "2-digit",
       hourCycle: "h23",
@@ -216,7 +223,7 @@ export function sections(
 /** "Tomorrow", then "Wednesday, 2 Dec". */
 export function dayTitle(d: string, from: string) {
   if (d === addDays(from, 1)) return "Tomorrow";
-  return new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", {
+  return formatDate(new Date(`${d}T12:00:00`), "en-GB", {
     weekday: "long",
     day: "numeric",
     month: "short",
@@ -224,7 +231,7 @@ export function dayTitle(d: string, from: string) {
 }
 
 function shortDate(d: string) {
-  return new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", {
+  return formatDate(new Date(`${d}T12:00:00`), "en-GB", {
     day: "numeric",
     month: "short",
   });

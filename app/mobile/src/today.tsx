@@ -1,3 +1,4 @@
+import { formatter, formatDate } from "./dates";
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -53,7 +54,7 @@ function Header({
     return () => clearInterval(timer);
   }, []);
   const next = snapshot ? nowNext(snapshot, day, timezone, now) : null;
-  const date = new Date(now).toLocaleDateString("en-GB", {
+  const date = formatDate(new Date(now), "en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -105,7 +106,7 @@ function Header({
         day={day}
         timezone={timezone}
         hour={Number(
-          new Intl.DateTimeFormat("en-GB", {
+          formatter("en-GB", {
             timeZone: timezone,
             hour: "2-digit",
             hourCycle: "h23",

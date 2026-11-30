@@ -17,7 +17,7 @@ import {
   View,
 } from "react-native";
 import { api } from "./api";
-import { addDays, clock, dayKey } from "./dates";
+import { addDays, clock, dayKey, formatDate } from "./dates";
 import { TaskDetails, TaskEditor } from "./tasks";
 import {
   type Item,
@@ -775,7 +775,7 @@ const local = StyleSheet.create({
 });
 
 function shortDay(d: string) {
-  return new Date(`${d}T12:00:00`).toLocaleDateString("en-GB", {
+  return formatDate(new Date(`${d}T12:00:00`), "en-GB", {
     weekday: "short",
     day: "numeric",
     month: "short",

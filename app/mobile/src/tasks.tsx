@@ -10,6 +10,7 @@ import {
   taskDay,
   wallClock,
   zonedInstant,
+  formatDate,
 } from "./dates";
 import {
   Button,
@@ -449,7 +450,7 @@ export function Today({
   return (
     <Page
       title="Today"
-      subtitle={new Date().toLocaleDateString(undefined, {
+      subtitle={formatDate(new Date(), undefined, {
         weekday: "long",
         month: "long",
         day: "numeric",
