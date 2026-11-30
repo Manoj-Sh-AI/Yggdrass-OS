@@ -98,6 +98,19 @@ def finish(db, task, did_it: bool) -> None:
         execute_task(db, task, ExecutionInput(action="pause"))
 
 
+def skip_task(db, task_id) -> None:
+    """Remove a reminded task by voice: it is skipped (kept in history), like a routine day."""
+    from .planning import history, update
+
+    row = db.execute("SELECT * FROM app.tasks WHERE id=%s FOR UPDATE", (task_id,)).fetchone()
+    if row is None or row["done"] or row["state"] == "skipped":
+        return
+    if row["state"] == "in_progress":
+        finish(db, row, did_it=False)  # its timer pauses first
+    update(db, "tasks", row["id"], {"state": "skipped"})
+    history(db, row["id"], "task.skip", {"by": "voice"})
+
+
 def linked_task(db, item):
     if item.get("task_id"):
         return db.execute(

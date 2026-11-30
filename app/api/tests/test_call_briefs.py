@@ -90,7 +90,7 @@ def event(client, clock, minutes, title="Invented pottery class"):
     return made.json()
 
 
-def test_a_start_reminder_rings_five_minutes_early_and_ends_ring_on_time(calls):  # noqa: F811
+def test_a_start_reminder_rings_five_minutes_early_and_ends_five_minutes_late(calls):  # noqa: F811
     client, service, clock = calls
     event(client, clock, 30)
     service.tick()
@@ -98,7 +98,8 @@ def test_a_start_reminder_rings_five_minutes_early_and_ends_ring_on_time(calls):
         rows = {r["kind"]: r["due_at"] for r in db.execute(
             "SELECT kind,due_at FROM app.call_schedules WHERE state='pending'").fetchall()}  # fmt: skip
     assert rows["event_start"] == clock[0] + timedelta(minutes=30) - LEAD
-    assert rows["event_end"] == clock[0] + timedelta(minutes=90)
+    # Manoj, 2026-11-30: the after-call rings 5 minutes past the end.
+    assert rows["event_end"] == clock[0] + timedelta(minutes=95)
 
 
 def test_lia_is_asked_ten_minutes_before_the_start_and_the_briefing_is_built_from_her(
@@ -281,9 +282,10 @@ def test_a_snooze_key_points_back_to_its_original_briefing(key):
     assert brief_key(key) == "auto:event_start:x:1"
 
 
-def test_only_a_manual_test_rings_in_quiet_hours(calls):  # noqa: F811
+def test_reminders_ring_at_any_hour(calls):  # noqa: F811
+    """No quiet hours (Manoj, 2026-11-30): at 23:30 every due reminder rings."""
     client, service, clock = calls
-    clock[0] = clock[0].replace(hour=22, minute=30)  # 23:30 Berlin: quiet hours
+    clock[0] = clock[0].replace(hour=22, minute=30)  # 23:30 Berlin
     event(client, clock, 120)
     ring_now(service.database, Lia(), lambda name: Model(BRIEF), notes=Notes(), now=service.now)
     with service.database.connect() as db:
@@ -295,7 +297,8 @@ def test_only_a_manual_test_rings_in_quiet_hours(calls):  # noqa: F811
     with service.database.connect() as db:
         states = {r["reason"]: r["state"] for r in db.execute(
             "SELECT reason,state FROM app.call_schedules WHERE kind='one_off'").fetchall()}  # fmt: skip
-    assert states == {"Test reminder": "rung", "Requested check-in": "cancelled"}
+    # Neither is dropped: one rings, the other waits for that call to end.
+    assert "cancelled" not in states.values() and "rung" in states.values()
 
 
 @pytest.mark.parametrize("said", ["Yes", "yes.", "Yeah, sure!", "OK", "yes please", "Confirm"])

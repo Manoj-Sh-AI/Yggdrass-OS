@@ -168,8 +168,9 @@ def test_notifications_focus_rule_and_a_reply_reenters_at_intake(env):
                              waiting_since=noon - timedelta(minutes=5)).send  # fmt: skip
     assert voice.focused("approval", now=noon, sent_last_hour=0, duplicate=False,
                          waiting_since=noon - timedelta(minutes=31)).send  # fmt: skip
-    assert not voice.focused("time_critical", now=noon.replace(hour=23), sent_last_hour=0,
-                             duplicate=False, starts_at=noon.replace(hour=23, minute=5)).send  # fmt: skip
+    # No quiet hours (Manoj, 2026-11-30): a time-critical notice at 23:00 is sent.
+    assert voice.focused("time_critical", now=noon.replace(hour=23), sent_last_hour=0,
+                         duplicate=False, starts_at=noon.replace(hour=23, minute=5)).send  # fmt: skip
     assert voice.focused("call", now=noon.replace(hour=23), sent_last_hour=9, duplicate=False).send
     assert not voice.focused("progress", now=noon, sent_last_hour=0, duplicate=False).send
     _, q = state.hub.subscribe()

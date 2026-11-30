@@ -36,9 +36,13 @@ class Preferences(Model):
     calendar_starts: bool = True
     calendar_ends: bool = True
     routines: bool = True
+    # None: an older phone that has no Tasks switch yet; the saved value is kept.
+    tasks: bool | None = None
     timezone: str = "Europe/Berlin"
-    quiet_start: str = Field(default="22:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    quiet_end: str = Field(default="08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Quiet hours are gone (Manoj, 2026-11-30): calls ring at any hour. Phones on an older
+    # build still send these two; they are accepted and ignored until the columns go.
+    quiet_start: str | None = Field(default=None, max_length=5)
+    quiet_end: str | None = Field(default=None, max_length=5)
 
     @field_validator("timezone")
     @classmethod
@@ -74,12 +78,6 @@ class Review(Model):
     key: UUID
     version: int = Field(ge=1)
     decision: str = Field(pattern="^(accept|dismiss)$")
-
-
-def quiet(now, pref):
-    local = now.astimezone(ZoneInfo(pref["timezone"])).time().replace(tzinfo=None)
-    start, end = pref["quiet_start"], pref["quiet_end"]
-    return start == end or (start <= local < end if start < end else local >= start or local < end)
 
 
 def session_id(auth):
@@ -274,7 +272,7 @@ class CallService:
             }
 
     def seed_schedules(self, db, pref):
-        from .call_briefs import LEAD
+        from .call_briefs import END_AFTER, LEAD, MERGE
         from .planning import matches, wall_instant
 
         now = self.now()
@@ -285,30 +283,54 @@ class CallService:
             # Ring LEAD before the start; if that moment passed but it has not started, now.
             return max(start - LEAD, now) if start > now else start - LEAD
 
+        # After-calls (Manoj, 2026-11-30): END_AFTER past an item's end, unless another item
+        # starts within MERGE of that end; its start call then asks about this one instead.
+        starts = []  # (real start, source id) of every item that gets a start call
+        ends = []  # (end, candidate) waiting for that check
+
         if pref["scheduled"] and (pref["calendar_starts"] or pref["calendar_ends"]):
             rows = db.execute(
                 "SELECT id,version,starts_at,ends_at FROM app.calendar_events WHERE NOT cancelled AND ends_at>%s AND starts_at<%s",
-                (now - timedelta(minutes=2), horizon),
+                (now - timedelta(minutes=2) - END_AFTER, horizon),
             ).fetchall()
             for row in rows:
-                for enabled, kind, at in [
-                    # Starts ring LEAD early with a prepared briefing; ends ring on time.
-                    (pref["calendar_starts"], "event_start", early(row["starts_at"])),
-                    (pref["calendar_ends"], "event_end", row["ends_at"]),
-                ]:
-                    if enabled:
-                        family = f"auto:{kind}:{row['id']}"
-                        candidates.append(
-                            (
-                                family + f":{row['version']}",
-                                family,
-                                kind,
-                                at,
-                                "event",
-                                row["id"],
-                                row["version"],
-                            )
-                        )
+                if pref["calendar_starts"]:
+                    family = f"auto:event_start:{row['id']}"
+                    starts.append((row["starts_at"], row["id"]))
+                    candidates.append(
+                        (family + f":{row['version']}", family, "event_start",
+                         early(row["starts_at"]), "event", row["id"], row["version"])
+                    )  # fmt: skip
+                if pref["calendar_ends"]:
+                    family = f"auto:event_end:{row['id']}"
+                    ends.append((row["ends_at"], (family + f":{row['version']}", family,
+                                 "event_end", row["ends_at"] + END_AFTER, "event", row["id"],
+                                 row["version"])))  # fmt: skip
+        if pref["scheduled"] and pref.get("tasks", True):
+            from .call_briefs import task_slot
+
+            # Tasks with a deadline (Manoj, 2026-11-30): ring LEAD before the work slot and
+            # END_AFTER past the deadline. Routine occurrences ring as routines; a task
+            # linked to an event rings with that event.
+            for row in db.execute(
+                "SELECT t.id,t.version,t.deadline_at,t.estimated_minutes,t.state FROM app.tasks t "
+                "WHERE NOT t.done AND t.state NOT IN ('skipped','completed') "
+                "AND t.template_id IS NULL AND t.deadline_at IS NOT NULL "
+                "AND t.deadline_at > %s AND t.deadline_at < %s "
+                "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
+                (now - timedelta(minutes=2) - END_AFTER, horizon),
+            ).fetchall():
+                start, end = task_slot(row)
+                if row["state"] != "in_progress":  # already started: nothing to start
+                    family = f"auto:task:{row['id']}"
+                    starts.append((start, row["id"]))
+                    candidates.append(
+                        (family + f":{row['version']}", family, "event_start", early(start),
+                         "task", row["id"], row["version"])
+                    )  # fmt: skip
+                family = f"auto:task_end:{row['id']}"
+                ends.append((end, (family + f":{row['version']}", family, "event_end",
+                             end + END_AFTER, "task", row["id"], row["version"])))  # fmt: skip
         if pref["scheduled"] and pref["routines"]:
             for template in db.execute(
                 "SELECT * FROM app.routine_templates WHERE active ORDER BY id"
@@ -361,6 +383,7 @@ class CallService:
                     except HTTPException:
                         continue
                     start, at = at, early(at)
+                    starts.append((start, template["id"]))
                     family = f"auto:routine:{template['id']}:{day}"
                     candidates.append(
                         (
@@ -374,7 +397,11 @@ class CallService:
                             template["version"],
                         )
                     )
-        valid = {c[0] for c in candidates if not quiet(c[3], pref)}
+        for end, candidate in ends:
+            if not any(end <= start <= end + MERGE and source != candidate[5]
+                       for start, source in starts):  # fmt: skip
+                candidates.append(candidate)
+        valid = {c[0] for c in candidates}
         db.execute(
             "UPDATE app.call_schedules SET state='cancelled' WHERE state='pending' AND source_key LIKE 'auto:%'"
         )
@@ -388,7 +415,7 @@ class CallService:
                 ).fetchone()
                 self.event(db, ended)
         for key, family, kind, at, source_type, source_id, revision in candidates:
-            if not now - timedelta(minutes=2) < at <= horizon or quiet(at, pref):
+            if not now - timedelta(minutes=2) < at <= horizon:
                 continue
             if db.execute(
                 "SELECT 1 FROM app.call_schedules WHERE state='rung' AND due_at=%s AND (source_key=%s OR source_key LIKE %s)",
@@ -403,18 +430,14 @@ class CallService:
     def record_late(self, db, pref):
         """Reminders more than 2 minutes overdue (the laptop slept, the app was off, voice
         was down) are never dropped silently: each still-current one becomes a missed call."""
-        from .call_briefs import item_for
+        from .call_briefs import SOURCES, item_for
 
         for schedule in db.execute(
             "SELECT * FROM app.call_schedules WHERE state='pending' AND due_at<%s FOR UPDATE",
             (self.now() - timedelta(minutes=2),),
         ).fetchall():
-            current = schedule["source_type"] not in ("event", "routine") or item_for(db, schedule)
-            missed = (
-                self.missed(db, schedule)
-                if current and not quiet(schedule["due_at"], pref)
-                else None
-            )
+            current = schedule["source_type"] not in SOURCES or item_for(db, schedule)
+            missed = self.missed(db, schedule) if current else None
             db.execute(
                 "UPDATE app.call_schedules SET state='cancelled',call_id=%s WHERE id=%s",
                 (missed, schedule["id"]),
@@ -436,11 +459,13 @@ class CallService:
 
     def reason(self, db, schedule):
         """What the ringing screen says. Shown only to signed-in clients; pushes stay generic."""
-        from .call_briefs import _zone, item_for
+        from .call_briefs import SOURCES, _zone, item_for
 
-        item = item_for(db, schedule) if schedule["source_type"] in ("event", "routine") else None
+        item = item_for(db, schedule) if schedule["source_type"] in SOURCES else None
         if not item:
             return "Yggdras check-in"
+        if str(schedule.get("reason") or "").startswith("Clarify: "):
+            return f"{item['title']} · a quick question"
         # "Swim session · starts 09:30": what and when, at a glance (2026-11-29). The phone
         # shows Start and Remove only on a "starts" call.
         if schedule.get("kind") == "event_end":
@@ -468,9 +493,7 @@ class CallService:
                 ).fetchall()
                 for schedule in due:
                     late = self.now() - schedule["due_at"] > timedelta(minutes=2)
-                    # A manual test (call_briefs ring_now) may ring in quiet hours; nothing else.
-                    manual = schedule["reason"] == "Test reminder"
-                    if late or (quiet(self.now(), pref) and not manual):
+                    if late:
                         db.execute(
                             "UPDATE app.call_schedules SET state='cancelled' WHERE id=%s",
                             (schedule["id"],),
@@ -720,27 +743,21 @@ def call_router(service, session):
     def preferences(_=authenticated):
         with service.database.connect() as db:
             pref = service.preferences(db)
-            return {
-                **pref,
-                "quiet_start": pref["quiet_start"].strftime("%H:%M"),
-                "quiet_end": pref["quiet_end"].strftime("%H:%M"),
-            }
+            # Before migration 048 there is no tasks column: task calls are on (2026-11-30).
+            return {"tasks": True, **{k: v for k, v in pref.items()
+                                      if k not in ("quiet_start", "quiet_end")}}  # fmt: skip
 
     @r.put("/preferences")
     def save_preferences(body: Preferences, _=authenticated):
         with service.database.connect() as db:
+            # Expand-contract: the Tasks switch is saved once migration 048 adds its column.
+            tasks = ",tasks=coalesce(%s,tasks)" if "tasks" in service.preferences(db) else ""
+            values = [body.scheduled, body.calendar_starts, body.calendar_ends, body.routines]
             row = db.execute(
-                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,timezone=%s,quiet_start=%s::time,quiet_end=%s::time,version=version+1 WHERE version=%s RETURNING version",
-                (
-                    body.scheduled,
-                    body.calendar_starts,
-                    body.calendar_ends,
-                    body.routines,
-                    body.timezone,
-                    body.quiet_start,
-                    body.quiet_end,
-                    body.version,
-                ),
+                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,"
+                "routines=%s" + tasks + ",timezone=%s,version=version+1 WHERE version=%s "
+                "RETURNING version",
+                (*values, *([body.tasks] if tasks else []), body.timezone, body.version),
             ).fetchone()
             if not row:
                 raise HTTPException(409, "Call preferences changed. Refresh before saving.")
@@ -843,11 +860,6 @@ def call_router(service, session):
         if due.tzinfo is None or not service.now() < due < service.now() + timedelta(days=365):
             raise HTTPException(422, "Choose an offset-aware future time within one year.")
         with service.database.connect() as db:
-            pref = service.preferences(db)
-            if quiet(due, pref):
-                raise HTTPException(
-                    409, "That time is within your quiet hours. Choose a time outside them."
-                )
 
             def action():
                 identifier = uuid4()

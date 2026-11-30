@@ -573,6 +573,7 @@ export function Calls() {
               "calendar_starts",
               "calendar_ends",
               "routines",
+              "tasks",
             ] as const
           ).map((key) => (
             <View key={key} style={styles.row}>
@@ -583,6 +584,7 @@ export function Calls() {
                     calendar_starts: "Calendar starts",
                     calendar_ends: "Calendar ends",
                     routines: "Routine times",
+                    tasks: "Task deadlines",
                   }[key]
                 }
               </Text>
@@ -602,20 +604,6 @@ export function Calls() {
             value={preferences.timezone}
             onChangeText={(v) =>
               setPreferences((p) => p && { ...p, timezone: v })
-            }
-          />
-          <Field
-            label="Quiet hours start (HH:mm)"
-            value={preferences.quiet_start}
-            onChangeText={(v) =>
-              setPreferences((p) => p && { ...p, quiet_start: v })
-            }
-          />
-          <Field
-            label="Quiet hours end (HH:mm)"
-            value={preferences.quiet_end}
-            onChangeText={(v) =>
-              setPreferences((p) => p && { ...p, quiet_end: v })
             }
           />
           <Button title="Save call preferences" onPress={() => void save()} />

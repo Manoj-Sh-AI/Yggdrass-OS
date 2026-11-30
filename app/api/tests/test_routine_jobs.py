@@ -175,7 +175,7 @@ def test_atomic_move_cancel_and_three_task_limit(runner):
         ).fetchone()
 
 
-def test_clock_change_and_quiet_early_wakeup(runner):
+def test_clock_change_and_early_wakeup(runner):
     assert anchor_instant(date(2026, 3, 29), time(2, 30), "Europe/Berlin") == datetime(
         2026, 3, 29, 1, 30, tzinfo=UTC
     )
@@ -189,14 +189,7 @@ def test_clock_change_and_quiet_early_wakeup(runner):
     with scheduler.database.connect() as db:
         db.execute("UPDATE app.daily_routine_settings SET wake_time='05:30' WHERE id=1")
     scheduler.tick()
-    assert "morning" not in delivered
-    with scheduler.database.connect() as db:
-        assert (
-            db.execute(
-                "SELECT outcome FROM app.scheduled_jobs WHERE kind='morning' AND status='done'"
-            ).fetchone()["outcome"]
-            == "quiet hours"
-        )
+    assert "morning" in delivered  # 05:30 wake-up: no quiet hours hold it back
 
 
 def test_expired_lease_with_old_owner_fenced(runner):

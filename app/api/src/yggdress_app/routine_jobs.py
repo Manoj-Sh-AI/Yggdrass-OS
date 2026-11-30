@@ -12,8 +12,6 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from .call_service import quiet
-
 DAY_LOCK = 719218432
 LEASE = timedelta(minutes=4)
 STALE_AFTER = {
@@ -375,8 +373,6 @@ class RoutineScheduler:
                 skip = "disabled"
             elif ttl and (now - job["run_at"]).total_seconds() > ttl:
                 skip = "stale"
-            elif kind not in ("prep", "filing", "outcome") and quiet(now, pref):
-                skip = "quiet hours"
             elif kind in ANCHORS:
                 from .daily_routine_settings import anchor_times
 

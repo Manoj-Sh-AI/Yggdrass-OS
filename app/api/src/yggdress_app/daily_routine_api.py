@@ -57,18 +57,11 @@ def run_anchor(database, lia, kind, day, zone, now):
 
 
 def sweep_blocks(database, now):
-    from .call_service import quiet
-
     with database.connect() as db:
         zone = timezone(db)
         day = now.astimezone(ZoneInfo(zone)).date()
         pref = settings(db)
-        calls_pref = db.execute("SELECT * FROM app.call_preferences").fetchone()
-        if (
-            not pref["enabled"]
-            or day.weekday() == pref["rest_day"]
-            or (calls_pref and quiet(now, calls_pref))
-        ):
+        if not pref["enabled"] or day.weekday() == pref["rest_day"]:
             return
         drift = db.execute(
             "SELECT b.id,b.task_id FROM app.execution_blocks b JOIN app.tasks t ON t.id=b.task_id "

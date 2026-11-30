@@ -123,9 +123,10 @@ class VoiceRuntime:
                 "SELECT source_type,source_id,source_revision FROM app.call_schedules WHERE call_id=%s",
                 (call_id,),
             ).fetchone()
-            if source and source["source_type"] in ("event", "routine"):
+            if source and source["source_type"] in ("event", "routine", "task"):
                 kind = source["source_type"]
-                table = "calendar_events" if kind == "event" else "routine_templates"
+                table = {"event": "calendar_events", "routine": "routine_templates",
+                         "task": "tasks"}[kind]  # fmt: skip
                 row = db.execute(
                     f"SELECT * FROM app.{table} WHERE id=%s AND version=%s",
                     (source["source_id"], source["source_revision"]),
