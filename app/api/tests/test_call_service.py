@@ -20,7 +20,7 @@ def calls(signed_in, postgres):
             "INSERT INTO app.call_preferences(singleton) VALUES (true) ON CONFLICT DO NOTHING"
         )
         db.execute(
-            "UPDATE app.call_preferences SET scheduled=true,calendar_starts=true,calendar_ends=true,routines=true,timezone='Europe/Berlin',quiet_start='22:00',quiet_end='08:00',version=1"
+            "UPDATE app.call_preferences SET scheduled=true,calendar_starts=true,calendar_ends=true,routines=true,tasks=true,timezone='Europe/Berlin',quiet_start='22:00',quiet_end='08:00',version=1"
         )
     service = app.state.calls
     service.mode = "simulated"
