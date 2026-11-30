@@ -10,7 +10,9 @@ import { callApi, callCommand } from "../src/call-api";
 import { VoiceTransport } from "../src/voice-transport";
 import { ringer } from "../src/calls";
 jest.mock("../src/api", () => ({
-  MobileError: class MobileError extends Error { status=500; },
+  MobileError: class MobileError extends Error {
+    status = 500;
+  },
   request: jest.fn().mockResolvedValue([]),
   onSessionExpired: jest.fn(() => jest.fn()),
   onSessionChanged: jest.fn(() => jest.fn()),
@@ -62,8 +64,6 @@ beforeEach(() => {
     calendar_ends: true,
     routines: true,
     timezone: "Europe/Berlin",
-    quiet_start: "22:00",
-    quiet_end: "08:00",
   });
 });
 test("missing configuration disables real calls and asks for no microphone access", async () => {
@@ -123,7 +123,7 @@ test("an expired notification action cannot answer a call", async () => {
   expect(callCommand).not.toHaveBeenCalled();
   expect(screen.queryByText("Answer")).toBeNull();
 });
-test("preference failures preserve entered quiet hours and show the error", async () => {
+test("preference failures preserve the entered timezone and show the error", async () => {
   (callApi.savePreferences as jest.Mock).mockRejectedValue(
     new Error("Call preferences changed. Refresh before saving."),
   );
@@ -132,11 +132,12 @@ test("preference failures preserve entered quiet hours and show the error", asyn
       <Calls />
     </CallProvider>,
   );
-  const input = await screen.findByLabelText("Quiet hours end (HH:mm)");
-  fireEvent.changeText(input, "09:00");
+  expect(screen.queryByLabelText("Quiet hours end (HH:mm)")).toBeNull(); // no quiet hours
+  const input = await screen.findByLabelText("Call timezone");
+  fireEvent.changeText(input, "Europe/London");
   fireEvent.press(screen.getByText("Save call preferences"));
   await screen.findByText("Call preferences changed. Refresh before saving.");
-  expect(input.props.value).toBe("09:00");
+  expect(input.props.value).toBe("Europe/London");
 });
 
 test("a ringing call plays the chime and stops it once answered on another device", async () => {
@@ -152,7 +153,9 @@ test("a ringing call plays the chime and stops it once answered on another devic
       <Calls />
     </CallProvider>,
   );
-  await waitFor(() => expect(ringer.ringInApp).toHaveBeenCalledWith(id, expires));
+  await waitFor(() =>
+    expect(ringer.ringInApp).toHaveBeenCalledWith(id, expires),
+  );
   expect(ringer.stop).not.toHaveBeenCalled();
   (callApi.snapshot as jest.Mock).mockResolvedValue({
     calls: [{ ...ringingCall, state: "answered", answered_by: "web-desk" }],
@@ -165,8 +168,15 @@ test("a ringing call plays the chime and stops it once answered on another devic
 test("a simulated call rings silently", async () => {
   const id = "33333333-3333-4333-8333-333333333333";
   (callApi.snapshot as jest.Mock).mockResolvedValue({
-    calls: [{ id, state: "ringing", simulated: true, version: 1,
-      expires_at: new Date(Date.now() + 40000).toISOString() }],
+    calls: [
+      {
+        id,
+        state: "ringing",
+        simulated: true,
+        version: 1,
+        expires_at: new Date(Date.now() + 40000).toISOString(),
+      },
+    ],
     capabilities: cap,
   });
   render(

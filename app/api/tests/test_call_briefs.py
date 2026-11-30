@@ -281,9 +281,10 @@ def test_a_snooze_key_points_back_to_its_original_briefing(key):
     assert brief_key(key) == "auto:event_start:x:1"
 
 
-def test_only_a_manual_test_rings_in_quiet_hours(calls):  # noqa: F811
+def test_reminders_ring_at_any_hour(calls):  # noqa: F811
+    """No quiet hours (Manoj, 2026-11-30): at 23:30 every due reminder rings."""
     client, service, clock = calls
-    clock[0] = clock[0].replace(hour=22, minute=30)  # 23:30 Berlin: quiet hours
+    clock[0] = clock[0].replace(hour=22, minute=30)  # 23:30 Berlin
     event(client, clock, 120)
     ring_now(service.database, Lia(), lambda name: Model(BRIEF), notes=Notes(), now=service.now)
     with service.database.connect() as db:
@@ -295,7 +296,8 @@ def test_only_a_manual_test_rings_in_quiet_hours(calls):  # noqa: F811
     with service.database.connect() as db:
         states = {r["reason"]: r["state"] for r in db.execute(
             "SELECT reason,state FROM app.call_schedules WHERE kind='one_off'").fetchall()}  # fmt: skip
-    assert states == {"Test reminder": "rung", "Requested check-in": "cancelled"}
+    # Neither is dropped: one rings, the other waits for that call to end.
+    assert "cancelled" not in states.values() and "rung" in states.values()
 
 
 @pytest.mark.parametrize("said", ["Yes", "yes.", "Yeah, sure!", "OK", "yes please", "Confirm"])

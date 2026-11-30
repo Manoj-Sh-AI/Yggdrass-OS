@@ -604,20 +604,6 @@ export function Calls() {
               setPreferences((p) => p && { ...p, timezone: v })
             }
           />
-          <Field
-            label="Quiet hours start (HH:mm)"
-            value={preferences.quiet_start}
-            onChangeText={(v) =>
-              setPreferences((p) => p && { ...p, quiet_start: v })
-            }
-          />
-          <Field
-            label="Quiet hours end (HH:mm)"
-            value={preferences.quiet_end}
-            onChangeText={(v) =>
-              setPreferences((p) => p && { ...p, quiet_end: v })
-            }
-          />
           <Button title="Save call preferences" onPress={() => void save()} />
           <Button
             title="Reload call preferences"

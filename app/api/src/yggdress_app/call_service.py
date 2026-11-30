@@ -37,8 +37,10 @@ class Preferences(Model):
     calendar_ends: bool = True
     routines: bool = True
     timezone: str = "Europe/Berlin"
-    quiet_start: str = Field(default="22:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    quiet_end: str = Field(default="08:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    # Quiet hours are gone (Manoj, 2026-11-30): calls ring at any hour. Phones on an older
+    # build still send these two; they are accepted and ignored until the columns go.
+    quiet_start: str | None = Field(default=None, max_length=5)
+    quiet_end: str | None = Field(default=None, max_length=5)
 
     @field_validator("timezone")
     @classmethod
@@ -74,12 +76,6 @@ class Review(Model):
     key: UUID
     version: int = Field(ge=1)
     decision: str = Field(pattern="^(accept|dismiss)$")
-
-
-def quiet(now, pref):
-    local = now.astimezone(ZoneInfo(pref["timezone"])).time().replace(tzinfo=None)
-    start, end = pref["quiet_start"], pref["quiet_end"]
-    return start == end or (start <= local < end if start < end else local >= start or local < end)
 
 
 def session_id(auth):
@@ -374,7 +370,7 @@ class CallService:
                             template["version"],
                         )
                     )
-        valid = {c[0] for c in candidates if not quiet(c[3], pref)}
+        valid = {c[0] for c in candidates}
         db.execute(
             "UPDATE app.call_schedules SET state='cancelled' WHERE state='pending' AND source_key LIKE 'auto:%'"
         )
@@ -388,7 +384,7 @@ class CallService:
                 ).fetchone()
                 self.event(db, ended)
         for key, family, kind, at, source_type, source_id, revision in candidates:
-            if not now - timedelta(minutes=2) < at <= horizon or quiet(at, pref):
+            if not now - timedelta(minutes=2) < at <= horizon:
                 continue
             if db.execute(
                 "SELECT 1 FROM app.call_schedules WHERE state='rung' AND due_at=%s AND (source_key=%s OR source_key LIKE %s)",
@@ -410,11 +406,7 @@ class CallService:
             (self.now() - timedelta(minutes=2),),
         ).fetchall():
             current = schedule["source_type"] not in ("event", "routine") or item_for(db, schedule)
-            missed = (
-                self.missed(db, schedule)
-                if current and not quiet(schedule["due_at"], pref)
-                else None
-            )
+            missed = self.missed(db, schedule) if current else None
             db.execute(
                 "UPDATE app.call_schedules SET state='cancelled',call_id=%s WHERE id=%s",
                 (missed, schedule["id"]),
@@ -468,9 +460,7 @@ class CallService:
                 ).fetchall()
                 for schedule in due:
                     late = self.now() - schedule["due_at"] > timedelta(minutes=2)
-                    # A manual test (call_briefs ring_now) may ring in quiet hours; nothing else.
-                    manual = schedule["reason"] == "Test reminder"
-                    if late or (quiet(self.now(), pref) and not manual):
+                    if late:
                         db.execute(
                             "UPDATE app.call_schedules SET state='cancelled' WHERE id=%s",
                             (schedule["id"],),
@@ -720,25 +710,19 @@ def call_router(service, session):
     def preferences(_=authenticated):
         with service.database.connect() as db:
             pref = service.preferences(db)
-            return {
-                **pref,
-                "quiet_start": pref["quiet_start"].strftime("%H:%M"),
-                "quiet_end": pref["quiet_end"].strftime("%H:%M"),
-            }
+            return {k: v for k, v in pref.items() if k not in ("quiet_start", "quiet_end")}
 
     @r.put("/preferences")
     def save_preferences(body: Preferences, _=authenticated):
         with service.database.connect() as db:
             row = db.execute(
-                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,timezone=%s,quiet_start=%s::time,quiet_end=%s::time,version=version+1 WHERE version=%s RETURNING version",
+                "UPDATE app.call_preferences SET scheduled=%s,calendar_starts=%s,calendar_ends=%s,routines=%s,timezone=%s,version=version+1 WHERE version=%s RETURNING version",
                 (
                     body.scheduled,
                     body.calendar_starts,
                     body.calendar_ends,
                     body.routines,
                     body.timezone,
-                    body.quiet_start,
-                    body.quiet_end,
                     body.version,
                 ),
             ).fetchone()
@@ -843,11 +827,6 @@ def call_router(service, session):
         if due.tzinfo is None or not service.now() < due < service.now() + timedelta(days=365):
             raise HTTPException(422, "Choose an offset-aware future time within one year.")
         with service.database.connect() as db:
-            pref = service.preferences(db)
-            if quiet(due, pref):
-                raise HTTPException(
-                    409, "That time is within your quiet hours. Choose a time outside them."
-                )
 
             def action():
                 identifier = uuid4()

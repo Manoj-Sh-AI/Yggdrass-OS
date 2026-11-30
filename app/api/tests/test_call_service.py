@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from yggdress_app.call_briefs import LiaForVoice
-from yggdress_app.call_service import quiet
 from yggdress_app.database import Database
 
 
@@ -107,23 +106,15 @@ def test_preferences_validate_timezone_and_reject_stale_edits(calls):
     assert pref.status_code == 200, pref.text
     body = pref.json()
     body.pop("singleton", None)
-    assert body["quiet_start"] == "22:00" and body["quiet_end"] == "08:00"
-    assert client.put("/v1/calls/preferences", json=body).status_code == 200
+    assert "quiet_start" not in body and "quiet_end" not in body  # no quiet hours
+    old_phone = {**body, "quiet_start": "22:00", "quiet_end": "08:00"}  # accepted, ignored
+    assert client.put("/v1/calls/preferences", json=old_phone).status_code == 200
     assert client.put("/v1/calls/preferences", json=body).status_code == 409
     body["timezone"] = "not/a-zone"
     assert client.put("/v1/calls/preferences", json=body).status_code == 422
 
 
-def test_quiet_hours_use_selected_zone_across_daylight_saving(calls):
-    _, service, _ = calls
-    with service.database.connect() as db:
-        pref = db.execute("SELECT * FROM app.call_preferences").fetchone()
-    assert quiet(datetime(2030, 4, 10, 20, tzinfo=UTC), pref)  # 22:00 summer
-    assert quiet(datetime(2030, 1, 10, 21, tzinfo=UTC), pref)  # 22:00 winter
-    assert not quiet(datetime(2030, 4, 10, 6, tzinfo=UTC), pref)  # 08:00
-
-
-def test_snooze_is_idempotent_and_rejects_quiet_or_naive_time(calls):
+def test_snooze_is_idempotent_rejects_naive_time_and_rings_at_any_hour(calls):
     client, _service, clock = calls
     body = {"key": str(uuid4()), "minutes": 5}
     one = client.post("/v1/calls/schedule", json=body)
@@ -135,10 +126,10 @@ def test_snooze_is_idempotent_and_rejects_quiet_or_naive_time(calls):
         ).status_code
         == 422
     )
-    clock[0] = datetime(2030, 4, 10, 20, tzinfo=UTC)
+    clock[0] = datetime(2030, 4, 10, 20, tzinfo=UTC)  # 22:00 Berlin: once quiet, now fine
     assert (
         client.post("/v1/calls/schedule", json={"key": str(uuid4()), "minutes": 5}).status_code
-        == 409
+        == 200
     )
 
 

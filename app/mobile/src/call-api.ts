@@ -33,8 +33,6 @@ export type CallPreferences = {
   calendar_ends: boolean;
   routines: boolean;
   timezone: string;
-  quiet_start: string;
-  quiet_end: string;
 };
 const pending = new Map<string, string>();
 export async function deviceId() {

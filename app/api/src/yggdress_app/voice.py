@@ -170,7 +170,6 @@ class IosVoipPusher:
 
 KINDS = ("approval", "call", "time_critical", "deadline")
 MAX_PER_HOUR = 4
-QUIET = (22, 7)  # 22:00 to 07:00: only calls ring
 APPROVAL_WAIT = timedelta(minutes=30)
 
 
@@ -185,10 +184,9 @@ def focused(kind: str, *, now: datetime, sent_last_hour: int, duplicate: bool,
     """A notification earns its place or it is not sent. The rule, in order:
     1. never twice: the same thing (dedupe key) is notified once;
     2. a call always rings (Manoj chose to be called, or asked to be);
-    3. quiet hours (22:00-07:00): nothing else;
-    4. at most 4 per hour, so a busy hour can't become noise;
-    5. an approval card notifies only after waiting 30 minutes unseen;
-    6. time-critical only within 10 minutes of the start; a deadline only on its day.
+    3. at most 4 per hour, so a busy hour can't become noise;
+    4. an approval card notifies only after waiting 30 minutes unseen;
+    5. time-critical only within 10 minutes of the start; a deadline only on its day.
     Progress, success and "FYI" never notify."""
     if kind not in KINDS:
         return Verdict(False, "not a notifying kind: progress and FYI never notify")
@@ -196,9 +194,6 @@ def focused(kind: str, *, now: datetime, sent_last_hour: int, duplicate: bool,
         return Verdict(False, "already notified")
     if kind == "call":
         return Verdict(True, "a call rings")
-    hour = now.hour
-    if hour >= QUIET[0] or hour < QUIET[1]:
-        return Verdict(False, "quiet hours")
     if sent_last_hour >= MAX_PER_HOUR:
         return Verdict(False, "hourly limit reached")
     if kind == "approval":
