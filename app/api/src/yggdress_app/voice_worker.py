@@ -57,6 +57,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         is_end,
         item_for,
         linked_slugs,
+        previous_item,
     )
 
     with database.connect() as db:
@@ -82,6 +83,12 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         # time you said..." without the cost and drift of older journals.
         current = item_for(db, schedule)
         slugs = linked_slugs(db, current) if current else []
+        # The item that just ended, whose after-call gave way to this one (2026-11-30).
+        previous = None
+        if current and not is_end(schedule):
+            pref = db.execute("SELECT * FROM app.call_preferences").fetchone() or {}
+            previous = previous_item(db, current, events=pref.get("calendar_ends", True),
+                                     tasks=pref.get("tasks", True))  # fmt: skip
     history = call_work.recent_lines(
         runtime.notes, slugs, words=[current["title"]] if current else []
     )
@@ -92,6 +99,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
         lookup=partial(ask_lia, agent_config.get("lia"), runtime.notes, brief.title),
         yggdras=CallYggdras(runtime, call_id),
         follow_up=follow_up,
+        previous=previous,
         history=history,
         actions=partial(act, database, call_id, schedule, notes=runtime.notes),
     )  # fmt: skip

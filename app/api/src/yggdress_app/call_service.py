@@ -272,7 +272,7 @@ class CallService:
             }
 
     def seed_schedules(self, db, pref):
-        from .call_briefs import LEAD
+        from .call_briefs import END_AFTER, LEAD, MERGE
         from .planning import matches, wall_instant
 
         now = self.now()
@@ -283,49 +283,54 @@ class CallService:
             # Ring LEAD before the start; if that moment passed but it has not started, now.
             return max(start - LEAD, now) if start > now else start - LEAD
 
+        # After-calls (Manoj, 2026-11-30): END_AFTER past an item's end, unless another item
+        # starts within MERGE of that end; its start call then asks about this one instead.
+        starts = []  # (real start, source id) of every item that gets a start call
+        ends = []  # (end, candidate) waiting for that check
+
         if pref["scheduled"] and (pref["calendar_starts"] or pref["calendar_ends"]):
             rows = db.execute(
                 "SELECT id,version,starts_at,ends_at FROM app.calendar_events WHERE NOT cancelled AND ends_at>%s AND starts_at<%s",
-                (now - timedelta(minutes=2), horizon),
+                (now - timedelta(minutes=2) - END_AFTER, horizon),
             ).fetchall()
             for row in rows:
-                for enabled, kind, at in [
-                    # Starts ring LEAD early with a prepared briefing; ends ring on time.
-                    (pref["calendar_starts"], "event_start", early(row["starts_at"])),
-                    (pref["calendar_ends"], "event_end", row["ends_at"]),
-                ]:
-                    if enabled:
-                        family = f"auto:{kind}:{row['id']}"
-                        candidates.append(
-                            (
-                                family + f":{row['version']}",
-                                family,
-                                kind,
-                                at,
-                                "event",
-                                row["id"],
-                                row["version"],
-                            )
-                        )
+                if pref["calendar_starts"]:
+                    family = f"auto:event_start:{row['id']}"
+                    starts.append((row["starts_at"], row["id"]))
+                    candidates.append(
+                        (family + f":{row['version']}", family, "event_start",
+                         early(row["starts_at"]), "event", row["id"], row["version"])
+                    )  # fmt: skip
+                if pref["calendar_ends"]:
+                    family = f"auto:event_end:{row['id']}"
+                    ends.append((row["ends_at"], (family + f":{row['version']}", family,
+                                 "event_end", row["ends_at"] + END_AFTER, "event", row["id"],
+                                 row["version"])))  # fmt: skip
         if pref["scheduled"] and pref.get("tasks", True):
             from .call_briefs import task_slot
 
-            # Tasks with a deadline (Manoj, 2026-11-30): ring LEAD before the work slot.
-            # Routine occurrences ring as routines; a task linked to an event rings with it.
+            # Tasks with a deadline (Manoj, 2026-11-30): ring LEAD before the work slot and
+            # END_AFTER past the deadline. Routine occurrences ring as routines; a task
+            # linked to an event rings with that event.
             for row in db.execute(
                 "SELECT t.id,t.version,t.deadline_at,t.estimated_minutes,t.state FROM app.tasks t "
-                "WHERE NOT t.done AND t.state NOT IN ('skipped','completed','in_progress') "
+                "WHERE NOT t.done AND t.state NOT IN ('skipped','completed') "
                 "AND t.template_id IS NULL AND t.deadline_at IS NOT NULL "
                 "AND t.deadline_at > %s AND t.deadline_at < %s "
                 "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
-                (now - timedelta(minutes=2), horizon),
+                (now - timedelta(minutes=2) - END_AFTER, horizon),
             ).fetchall():
-                start, _ = task_slot(row)
-                family = f"auto:task:{row['id']}"
-                candidates.append(
-                    (family + f":{row['version']}", family, "event_start", early(start),
-                     "task", row["id"], row["version"])
-                )  # fmt: skip
+                start, end = task_slot(row)
+                if row["state"] != "in_progress":  # already started: nothing to start
+                    family = f"auto:task:{row['id']}"
+                    starts.append((start, row["id"]))
+                    candidates.append(
+                        (family + f":{row['version']}", family, "event_start", early(start),
+                         "task", row["id"], row["version"])
+                    )  # fmt: skip
+                family = f"auto:task_end:{row['id']}"
+                ends.append((end, (family + f":{row['version']}", family, "event_end",
+                             end + END_AFTER, "task", row["id"], row["version"])))  # fmt: skip
         if pref["scheduled"] and pref["routines"]:
             for template in db.execute(
                 "SELECT * FROM app.routine_templates WHERE active ORDER BY id"
@@ -378,6 +383,7 @@ class CallService:
                     except HTTPException:
                         continue
                     start, at = at, early(at)
+                    starts.append((start, template["id"]))
                     family = f"auto:routine:{template['id']}:{day}"
                     candidates.append(
                         (
@@ -391,6 +397,10 @@ class CallService:
                             template["version"],
                         )
                     )
+        for end, candidate in ends:
+            if not any(end <= start <= end + MERGE and source != candidate[5]
+                       for start, source in starts):  # fmt: skip
+                candidates.append(candidate)
         valid = {c[0] for c in candidates}
         db.execute(
             "UPDATE app.call_schedules SET state='cancelled' WHERE state='pending' AND source_key LIKE 'auto:%'"

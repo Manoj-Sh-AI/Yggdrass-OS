@@ -33,6 +33,8 @@ from psycopg.types.json import Jsonb
 from . import call_work
 
 LEAD = timedelta(minutes=5)  # the reminder rings this long before the item starts
+END_AFTER = timedelta(minutes=5)  # the after-call rings this long after the item ends
+MERGE = timedelta(minutes=30)  # a next item starting this soon after an end asks instead
 PREPARE_BEFORE_START = timedelta(minutes=10)  # Lia is asked this long before the start
 BRIEF_MODEL = "claude-haiku-5-5"  # writes briefings and answers during the call
 CONTEXT_LIMIT = 12000  # characters of context kept for follow-ups (~3k tokens)
@@ -336,9 +338,50 @@ def is_end(schedule) -> bool:
     return bool(schedule) and schedule.get("kind") == "event_end"
 
 
-def end_summary(item) -> str:
+def end_summary(item, now=None) -> str:
+    """The after-call rings END_AFTER past the end (2026-11-30), so it has ended."""
     ends = item.get("ends_at") or item["starts_at"]
-    return f"{item['title']} is due to end at {ends.astimezone(_zone(item)).strftime('%H:%M')}."
+    at = ends.astimezone(_zone(item)).strftime("%H:%M")
+    if ends <= (now or datetime.now(UTC)):
+        return f"{item['title']} ended at {at}."
+    return f"{item['title']} is due to end at {at}."
+
+
+def previous_item(db, item, events=True, tasks=True) -> dict | None:
+    """The item that ended within MERGE before this one starts and is not settled yet: its
+    after-call was skipped, so this start call asks how it went (Manoj, 2026-11-30)."""
+    from .call_outcomes import FINAL, occurrence
+
+    def settled(found_item) -> bool:
+        # The automatic "slot ended" mark is not his answer: still ask (2026-11-30).
+        kind, item_id, day = occurrence(found_item)
+        return bool(db.execute(
+            "SELECT 1 FROM app.item_outcomes WHERE item_kind=%s AND item_id=%s AND occurrence=%s "
+            "AND outcome = ANY(%s) AND decided_by<>'slot_end' LIMIT 1",
+            (kind, str(item_id), day, list(FINAL)),
+        ).fetchone())  # fmt: skip
+
+    start, low = item["starts_at"], item["starts_at"] - MERGE
+    found = []
+    if events:
+        for row in db.execute(
+            "SELECT id FROM app.calendar_events WHERE NOT cancelled AND ends_at>=%s "
+            "AND ends_at<=%s AND id<>%s",
+            (low, start, item["id"]),
+        ).fetchall():
+            found.append(item_for(db, {"source_type": "event", "source_id": row["id"],
+                                       "source_key": ""}))  # fmt: skip
+    if tasks:
+        for row in db.execute(
+            "SELECT id FROM app.tasks t WHERE NOT done AND state<>'skipped' "
+            "AND template_id IS NULL AND deadline_at>=%s AND deadline_at<=%s AND id<>%s "
+            "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
+            (low, start, item["id"]),
+        ).fetchall():
+            found.append(item_for(db, {"source_type": "task", "source_id": row["id"],
+                                       "source_key": ""}))  # fmt: skip
+    open_ = [f for f in found if f and not settled(f)]
+    return max(open_, key=lambda f: f["ends_at"], default=None)
 
 
 def question(schedule) -> str:
@@ -485,6 +528,17 @@ def plain_no(text: str) -> bool:
     return words in NO or (len(words.split()) <= 5 and first in (["no"], ["nope"]))
 
 
+DONE = {"done", "i did", "i did it", "finished", "i finished", "i finished it", "completed",
+        "it's done", "its done", "all done", "yes done", "yes i did", "yes finished"}  # fmt: skip
+
+
+def plain_done(text: str) -> bool:
+    """'Done' / 'I finished it' about an earlier item: a plain yes, in code."""
+    words = " ".join("".join(c if c.isalnum() or c.isspace() or c == "'" else " "
+                              for c in text.lower()).split())  # fmt: skip
+    return words in DONE or plain_yes(text)
+
+
 def plain_yes(text: str) -> bool:
     words = " ".join(
         "".join(c if c.isalnum() or c.isspace() else " " for c in text.lower()).split()
@@ -578,12 +632,14 @@ class Answerer:
     """One small model call per spoken turn, over the preloaded briefing."""
 
     def __init__(self, database, call_id, schedule, brief, model, lookup, actions,
-                 yggdras=None, follow_up=None, history=()):  # fmt: skip
+                 yggdras=None, follow_up=None, history=(), previous=None):  # fmt: skip
         self.database, self.call_id, self.schedule = database, call_id, schedule
         self.brief, self.model, self.lookup, self.actions = brief, model, lookup, actions
         self.yggdras = yggdras  # .turn(text) -> spoken answer; .pending() -> bool
         self.follow_up = follow_up  # an earlier unanswered occurrence of this routine
-        self.asking = "follow_up" if follow_up else None  # or "remove": a yes/no is awaited
+        self.previous = previous  # the item that just ended without its own after-call
+        # "previous", then "follow_up", or "remove": an answer is awaited before the rest.
+        self.asking = "previous" if previous else "follow_up" if follow_up else None
         self.reasked = False
         self.history = list(history)[: call_work.RECENT]  # the last journal lines on this item
         self.wants_end = False
@@ -638,6 +694,9 @@ class Answerer:
             return "unknown."
 
     def first_words(self) -> str:
+        if self.asking == "previous" and self.previous:
+            return (f"Before {self.brief.title}: how did {self.previous['title']} go? "
+                    "Did you finish it?")  # fmt: skip
         if self.follow_up:
             day = self.follow_up["day"].strftime("%A")
             return (f"Before today's {self.brief.title}: last time, on {day}, it went "
@@ -652,7 +711,20 @@ class Answerer:
         return f"Pardon the interruption, sir. {self.first_words()}"
 
     def awaited(self, last: str) -> str | None:
-        """A yes/no Yggdras asked for (follow-up or removal). None: carry on as usual."""
+        """An answer Yggdras asked for (previous item, follow-up or removal). None: carry on."""
+        if self.asking == "previous":
+            # Logged whatever he says (Manoj, 2026-11-30): done, not done, or how far he got.
+            text = " ".join(last.split())[:400]
+            if plain_done(text):
+                values = {"did_it": True}
+            elif plain_no(text):
+                values = {"did_it": False}
+            else:
+                values = {"note": text}
+            self.actions("previous", {**values, "source_type": self.previous["kind"],
+                                      "source_id": str(self.previous["id"])})  # fmt: skip
+            self.asking = "follow_up" if self.follow_up else None
+            return f"Noted, sir. {self.first_words()}"
         if self.asking == "follow_up":
             if plain_yes(last) or plain_no(last):
                 did_it = plain_yes(last)
@@ -817,6 +889,28 @@ def act(database, call_id, schedule, name, values, now=lambda: datetime.now(UTC)
             diary(f"Moved {title_} to {result['starts']}")
             return result
 
+        if name == "previous":
+            earlier = item_for(db, {"source_type": values.get("source_type"),
+                                    "source_id": values.get("source_id"), "source_key": ""})  # fmt: skip
+            if earlier is None:
+                return {"recorded": None, "note": "that item no longer exists"}
+            extra = str(values.get("note") or "").strip()[:400]
+            ptitle = earlier["title"]
+            if "did_it" in values:
+                did_it = bool(values["did_it"])
+                call_work.finish(db, call_work.linked_task(db, earlier), did_it)
+                kind, item_id, day = call_outcomes.occurrence(earlier)
+                call_outcomes.record(db, kind, item_id, day,
+                                     "completed" if did_it else "not_done", "voice", call_id,
+                                     extra)  # fmt: skip
+                line = f"{ptitle}: {'done' if did_it else 'not done'}"
+            else:
+                line = f"{ptitle}: {extra}" if extra else ptitle
+            note_on_call(db, line + ".")
+            call_work.journal(notes, now().astimezone(_zone(earlier)).date(), line,
+                              about=linked_slugs(db, earlier),
+                              area=call_work.item_area(db, earlier))  # fmt: skip
+            return {"recorded": line}
         if name == "follow_up":
             day = values["day"]
             day = date.fromisoformat(day) if isinstance(day, str) else day

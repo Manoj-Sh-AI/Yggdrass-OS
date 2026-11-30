@@ -90,7 +90,7 @@ def event(client, clock, minutes, title="Invented pottery class"):
     return made.json()
 
 
-def test_a_start_reminder_rings_five_minutes_early_and_ends_ring_on_time(calls):  # noqa: F811
+def test_a_start_reminder_rings_five_minutes_early_and_ends_five_minutes_late(calls):  # noqa: F811
     client, service, clock = calls
     event(client, clock, 30)
     service.tick()
@@ -98,7 +98,8 @@ def test_a_start_reminder_rings_five_minutes_early_and_ends_ring_on_time(calls):
         rows = {r["kind"]: r["due_at"] for r in db.execute(
             "SELECT kind,due_at FROM app.call_schedules WHERE state='pending'").fetchall()}  # fmt: skip
     assert rows["event_start"] == clock[0] + timedelta(minutes=30) - LEAD
-    assert rows["event_end"] == clock[0] + timedelta(minutes=90)
+    # Manoj, 2026-11-30: the after-call rings 5 minutes past the end.
+    assert rows["event_end"] == clock[0] + timedelta(minutes=95)
 
 
 def test_lia_is_asked_ten_minutes_before_the_start_and_the_briefing_is_built_from_her(

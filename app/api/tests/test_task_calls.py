@@ -110,3 +110,103 @@ def test_a_missed_task_call_is_retried(calls):  # noqa: F811
         )
         db.execute("UPDATE app.call_schedules SET call_id=%s WHERE id=%s", (call_id, start["id"]))
         assert after_missed(db, {"id": call_id}, clock[0]) == "retry 1"
+
+
+# ------------------------------------------------------------------ after-calls
+
+
+def make_event(client, clock, start_in, minutes=30, title="Invented meeting"):
+    start = clock[0] + timedelta(minutes=start_in)
+    return send(client, "event.create", {
+        "title": title, "start": start.isoformat(),
+        "end": (start + timedelta(minutes=minutes)).isoformat(), "timezone": "Europe/Berlin",
+    })  # fmt: skip
+
+
+def ends(service):
+    with service.database.connect() as db:
+        return db.execute(
+            "SELECT * FROM app.call_schedules WHERE kind='event_end' AND state='pending' "
+            "ORDER BY due_at"
+        ).fetchall()
+
+
+def test_an_after_call_rings_five_minutes_after_the_end(calls):  # noqa: F811
+    client, service, clock = calls
+    made, deadline = make_task(client, clock, minutes_ahead=60)
+    service.tick()
+    after = [s for s in ends(service) if str(s["source_id"]) == made["id"]]
+    assert len(after) == 1 and after[0]["due_at"] == deadline + timedelta(minutes=5)
+    with service.database.connect() as db:
+        assert service.reason(db, after[0]).startswith("Invented swim plan · ends ")
+
+
+def test_a_next_item_within_30_minutes_takes_the_after_call(calls):  # noqa: F811
+    client, service, clock = calls
+    soon, _ = make_task(client, clock, minutes_ahead=60, title="Invented soon")
+    make_event(client, clock, start_in=60 + 20, title="Invented next")  # 20 min after
+    later, _ = make_task(client, clock, minutes_ahead=200, title="Invented alone")
+    service.tick()
+    task_ends = {str(s["source_id"]) for s in ends(service) if s["source_type"] == "task"}
+    assert soon["id"] not in task_ends  # the next item's call asks about it instead
+    assert later["id"] in task_ends  # nothing follows within 30 min: its own after-call
+
+
+def previous_setup(client, service, clock):
+    from yggdress_app.call_briefs import previous_item
+
+    earlier, _ = make_task(client, clock, minutes_ahead=60, title="Invented earlier")
+    make_event(client, clock, start_in=70, title="Invented next")
+    service.tick()
+    start = next(s for s in schedules(service, "event") if s["kind"] == "event_start")
+    with service.database.connect() as db:
+        item = item_for(db, start)
+        previous = previous_item(db, item)
+    return earlier, start, previous
+
+
+def test_the_next_call_asks_how_the_previous_item_went_and_logs_it(calls):  # noqa: F811
+    from functools import partial
+
+    from yggdress_app.call_briefs import Answerer, Brief
+
+    client, service, clock = calls
+    earlier, start, previous = previous_setup(client, service, clock)
+    assert previous["title"] == "Invented earlier"
+    brief = Brief(start["source_key"], "Invented next", start["due_at"], "ready",
+                  summary="Invented next starts soon.")  # fmt: skip
+    answerer = Answerer(service.database, None, start, brief, None, lookup=None,
+                        actions=partial(act, service.database, None, start),
+                        previous=previous)  # fmt: skip
+    assert "how did Invented earlier go" in answerer.opening()
+    said = answerer.reply([{"role": "user", "content": "Done"}])
+    assert said.startswith("Noted, sir. Invented next starts soon.")
+    with service.database.connect() as db:
+        row = db.execute(
+            "SELECT outcome,decided_by FROM app.item_outcomes WHERE item_kind='task' "
+            "AND item_id=%s",
+            (earlier["id"],),
+        ).fetchone()
+    assert row["outcome"] == "completed" and row["decided_by"] == "voice"
+
+
+def test_progress_in_his_own_words_is_logged_without_settling_it(calls):  # noqa: F811
+    from functools import partial
+
+    from yggdress_app.call_briefs import Answerer, Brief
+
+    client, service, clock = calls
+    earlier, start, previous = previous_setup(client, service, clock)
+    brief = Brief(start["source_key"], "Invented next", start["due_at"], "ready",
+                  summary="Invented next starts soon.")  # fmt: skip
+    answerer = Answerer(service.database, None, start, brief, None, lookup=None,
+                        actions=partial(act, service.database, None, start),
+                        previous=previous)  # fmt: skip
+    answerer.reply([{"role": "user", "content": "About half of it, the rest tomorrow"}])
+    with service.database.connect() as db:
+        outcomes = db.execute(
+            "SELECT count(*) AS n FROM app.item_outcomes WHERE item_id=%s", (earlier["id"],)
+        ).fetchone()["n"]
+        still_open = db.execute("SELECT count(*) AS n FROM app.tasks WHERE id=%s AND NOT done",
+                               (earlier["id"],)).fetchone()["n"]  # fmt: skip
+    assert outcomes == 0 and still_open == 1  # logged as progress, still open
