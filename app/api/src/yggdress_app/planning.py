@@ -65,6 +65,16 @@ def matches(template, day: date):
     )
 
 
+def delete_task(db, row) -> dict:
+    """Delete a task completely (Manoj, 2026-12-02), through app.delete_task (migration
+    049): the task and everything that exists only for it. A routine's day is skipped
+    instead, or it would come back with the routine."""
+    if row["template_id"]:
+        raise HTTPException(409, "This is a routine's day. Skip it instead of deleting it.")
+    db.execute("SELECT app.delete_task(%s)", (row["id"],))
+    return {"id": row["id"], "deleted": True}
+
+
 def history(db, identifier, kind, detail=None):
     db.execute(
         "INSERT INTO app.task_history(task_id,kind,detail) VALUES (%s,%s,%s)",
@@ -385,6 +395,8 @@ def command_result(db, command: Command):
             history(
                 db, identifier, op, {"objective": row["objective"], "due_date": row["due_date"]}
             )
+        elif op == "task.delete":
+            return delete_task(db, locked(db, "tasks", command))
         else:
             row = locked(db, "tasks", command)
             if op == "task.execute":

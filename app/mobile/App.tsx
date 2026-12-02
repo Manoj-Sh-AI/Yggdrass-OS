@@ -35,6 +35,7 @@ import {
   colors,
 } from "./src/ui";
 import { Workspace } from "./src/workspace";
+import { KeyboardSpacer, useKeyboardOpen } from "./src/keyboard";
 import { Feather } from "@expo/vector-icons";
 import { color, radius, space, text as type, weight } from "./src/tokens";
 import { DEV_USB, SERVER_ORIGIN } from "./src/server";
@@ -67,6 +68,8 @@ function SelfUpdate() {
   return null;
 }
 function Application() {
+  // The tab bar steps aside while typing, so the field and Send stay above the keyboard.
+  const typing = useKeyboardOpen();
   const [ready, setReady] = useState(false);
   const [reauthenticate, setReauthenticate] = useState(false);
   const [restoring, setRestoring] = useState(true);
@@ -334,70 +337,72 @@ function Application() {
               )}
             </View>
           ))}
-          <View
-            accessibilityRole="tablist"
-            style={{
-              flexDirection: "row",
-              marginHorizontal: space(3),
-              marginBottom: space(2.5),
-              marginTop: space(1),
-              padding: space(1),
-              borderRadius: radius.xl,
-              borderWidth: 1,
-              borderColor: colors.glassBorder,
-              backgroundColor: colors.glass,
-            }}
-          >
-            {(["today", "tasks", "calendar", "chat", "more"] as const).map(
-              (value) => (
-                <Pressable
-                  key={value}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: selected(value) }}
-                  onPress={() => open(value)}
-                  style={({ pressed }) => ({
-                    flex: 1,
-                    minHeight: 56,
-                    gap: space(0.5),
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: radius.lg,
-                    backgroundColor: selected(value)
-                      ? color.selected
-                      : "transparent",
-                    opacity: pressed ? 0.7 : 1,
-                  })}
-                >
-                  <Feather
-                    name={
-                      (
-                        {
-                          today: "sun",
-                          tasks: "check-circle",
-                          calendar: "calendar",
-                          chat: "message-circle",
-                          more: "grid",
-                        } as const
-                      )[value]
-                    }
-                    size={20}
-                    color={selected(value) ? color.text : color.muted}
-                  />
-                  <Text
-                    style={{
-                      ...type.xs,
-                      fontWeight: selected(value)
-                        ? weight.semibold
-                        : weight.normal,
-                      color: selected(value) ? colors.text : colors.muted,
-                    }}
+          {!typing && (
+            <View
+              accessibilityRole="tablist"
+              style={{
+                flexDirection: "row",
+                marginHorizontal: space(3),
+                marginBottom: space(2.5),
+                marginTop: space(1),
+                padding: space(1),
+                borderRadius: radius.xl,
+                borderWidth: 1,
+                borderColor: colors.glassBorder,
+                backgroundColor: colors.glass,
+              }}
+            >
+              {(["today", "tasks", "calendar", "chat", "more"] as const).map(
+                (value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: selected(value) }}
+                    onPress={() => open(value)}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      minHeight: 56,
+                      gap: space(0.5),
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: radius.lg,
+                      backgroundColor: selected(value)
+                        ? color.selected
+                        : "transparent",
+                      opacity: pressed ? 0.7 : 1,
+                    })}
                   >
-                    {value[0].toUpperCase() + value.slice(1)}
-                  </Text>
-                </Pressable>
-              ),
-            )}
-          </View>
+                    <Feather
+                      name={
+                        (
+                          {
+                            today: "sun",
+                            tasks: "check-circle",
+                            calendar: "calendar",
+                            chat: "message-circle",
+                            more: "grid",
+                          } as const
+                        )[value]
+                      }
+                      size={20}
+                      color={selected(value) ? color.text : color.muted}
+                    />
+                    <Text
+                      style={{
+                        ...type.xs,
+                        fontWeight: selected(value)
+                          ? weight.semibold
+                          : weight.normal,
+                        color: selected(value) ? colors.text : colors.muted,
+                      }}
+                    >
+                      {value[0].toUpperCase() + value.slice(1)}
+                    </Text>
+                  </Pressable>
+                ),
+              )}
+            </View>
+          )}
         </View>
       </CallProvider>
     </Workspace>
@@ -421,6 +426,9 @@ export default function App() {
           >
             <Application />
           </KeyboardAvoidingView>
+          {/* Android 15+ is edge to edge: the window no longer shrinks for the keyboard
+              (2026-12-02), so the app makes room itself. */}
+          <KeyboardSpacer />
         </SafeAreaView>
       </View>
     </SafeAreaProvider>

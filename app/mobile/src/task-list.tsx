@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
-import { TaskDetails, TaskEditor } from "./tasks";
+import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
 import {
   type Item,
   PRIORITY,
@@ -201,49 +201,59 @@ export function TaskList({
       0,
     );
 
+  // On Today the cards above the list scroll with it (Manoj, 2026-12-02: scrolling "hides
+  // stuff"): fixed above, they left the list a thin strip to scroll in.
+  const top = (
+    <View style={[local.header, header ? local.headerInList : null]}>
+      {header ? (
+        header(snapshot, day, timezone)
+      ) : (
+        <Text accessibilityRole="header" style={styles.title}>
+          Tasks
+        </Text>
+      )}
+      {!fixed && (
+        <View style={local.segments} accessibilityRole="tablist">
+          {VIEWS.map((v) => {
+            const on = mode === v.key;
+            const n = v.key === "done" ? 0 : count(v.key);
+            return (
+              <Pressable
+                key={v.key}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={n ? `${v.label}, ${n} tasks` : v.label}
+                onPress={() => setMode(v.key)}
+                style={[local.segment, on && local.segmentOn]}
+              >
+                <Text style={[local.segmentText, on && local.segmentTextOn]}>
+                  {v.label}
+                </Text>
+                {n > 0 && <Text style={local.segmentCount}>{n}</Text>}
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      <ErrorText message={error || failure} />
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
-      <View style={local.header}>
-        {header ? (
-          header(snapshot, day, timezone)
-        ) : (
-          <Text accessibilityRole="header" style={styles.title}>
-            Tasks
-          </Text>
-        )}
-        {!fixed && (
-          <View style={local.segments} accessibilityRole="tablist">
-            {VIEWS.map((v) => {
-              const on = mode === v.key;
-              const n = v.key === "done" ? 0 : count(v.key);
-              return (
-                <Pressable
-                  key={v.key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={n ? `${v.label}, ${n} tasks` : v.label}
-                  onPress={() => setMode(v.key)}
-                  style={[local.segment, on && local.segmentOn]}
-                >
-                  <Text style={[local.segmentText, on && local.segmentTextOn]}>
-                    {v.label}
-                  </Text>
-                  {n > 0 && <Text style={local.segmentCount}>{n}</Text>}
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-        <ErrorText message={error || failure} />
-      </View>
+      {!header && top}
       {loading && !snapshot ? (
-        <Loading />
+        <>
+          {header && top}
+          <Loading />
+        </>
       ) : (
         <SectionList
           style={{ flex: 1 }}
           sections={list.map((s) => ({ ...s, data: s.items }))}
           keyExtractor={(i) => i.key}
           stickySectionHeadersEnabled={false}
+          ListHeaderComponent={header ? top : null}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={local.listContent}
           renderSectionHeader={({ section }) => (
@@ -365,6 +375,9 @@ export function TaskList({
         <TaskEditor
           task={editing === "new" ? null : editing}
           initialDue={newDue}
+          block={
+            editing === "new" ? undefined : taskBlock(snapshot, editing.id)
+          }
           onClose={() => setEditing(null)}
           onSaved={changed}
         />
@@ -587,6 +600,7 @@ function NewTaskButton({ onPress }: { onPress: () => void }) {
 
 const local = StyleSheet.create({
   header: { paddingHorizontal: space(4), paddingTop: space(5), gap: space(3) },
+  headerInList: { paddingHorizontal: 0 }, // the list already pads its sides
   segments: {
     flexDirection: "row",
     padding: space(1),
