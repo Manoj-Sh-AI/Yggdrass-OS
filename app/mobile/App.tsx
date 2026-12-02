@@ -35,7 +35,7 @@ import {
   colors,
 } from "./src/ui";
 import { Workspace } from "./src/workspace";
-import { useKeyboardOpen } from "./src/keyboard";
+import { KeyboardSpacer, useKeyboardOpen } from "./src/keyboard";
 import { Feather } from "@expo/vector-icons";
 import { color, radius, space, text as type, weight } from "./src/tokens";
 import { DEV_USB, SERVER_ORIGIN } from "./src/server";
@@ -420,11 +420,15 @@ export default function App() {
             translucent
             backgroundColor="transparent"
           />
-          {/* Android 15+ is edge to edge: the window no longer shrinks for the keyboard, so
-              this pads the app on both platforms (2026-12-02). */}
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+          >
             <Application />
           </KeyboardAvoidingView>
+          {/* Android 15+ is edge to edge: the window no longer shrinks for the keyboard
+              (2026-12-02), so the app makes room itself. */}
+          <KeyboardSpacer />
         </SafeAreaView>
       </View>
     </SafeAreaProvider>

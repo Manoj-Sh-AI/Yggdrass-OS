@@ -5,9 +5,9 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
-  findNodeHandle,
   StyleSheet,
   Text,
   TextInput,
@@ -15,6 +15,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { KeyboardSpacer } from "./keyboard";
 import { Scenery } from "./scenery";
 import {
   color,
@@ -228,23 +229,39 @@ export function Sheet({
   children: ReactNode;
 }) {
   // A sheet is its own window, outside the app's keyboard padding (2026-12-02): it pads
-  // itself and scrolls the field being typed in to just above the keyboard.
+  // itself, and once it has shrunk for the keyboard it scrolls just enough to show the
+  // field being typed in. Measured directly: the built-in "scroll to keyboard" misplaced
+  // the keyboard's top inside an edge-to-edge sheet and left the field half hidden.
   const scroll = useRef<ScrollView>(null);
+  const content = useRef<View>(null);
+  const offset = useRef(0);
+  const viewport = useRef(0);
+  const pending = useRef(false);
+  function reveal() {
+    if (!pending.current) return;
+    const field = TextInput.State.currentlyFocusedInput() as unknown as {
+      measureLayout?: (
+        relative: unknown,
+        done: (x: number, y: number, w: number, h: number) => void,
+      ) => void;
+    } | null;
+    if (!field?.measureLayout || !content.current || !scroll.current) return;
+    pending.current = false;
+    field.measureLayout(content.current, (_x, y, _w, h) => {
+      // y is inside the content, which starts below the scroll area's top padding.
+      const bottom = styles.content.paddingTop + y + h + space(4);
+      if (bottom > offset.current + viewport.current)
+        scroll.current?.scrollTo({
+          y: bottom - viewport.current,
+          animated: true,
+        });
+    });
+  }
   useEffect(() => {
     if (!visible) return;
     const sub = Keyboard.addListener("keyboardDidShow", () => {
-      const field = TextInput.State.currentlyFocusedInput();
-      const handle = field
-        ? findNodeHandle(
-            field as unknown as Parameters<typeof findNodeHandle>[0],
-          )
-        : null;
-      if (handle && scroll.current)
-        scroll.current.scrollResponderScrollNativeHandleToKeyboard(
-          handle,
-          space(6),
-          true,
-        );
+      pending.current = true;
+      setTimeout(reveal, 150); // if the sheet's size did not change, onLayout won't fire
     });
     return () => sub.remove();
   }, [visible]);
@@ -258,24 +275,40 @@ export function Sheet({
       <View style={styles.root}>
         <Scenery />
         <SafeAreaView style={styles.screen}>
-          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+          >
             <ScrollView
               ref={scroll}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.content}
+              scrollEventThrottle={32}
+              onScroll={(e) => (offset.current = e.nativeEvent.contentOffset.y)}
+              onLayout={(e) => {
+                viewport.current = e.nativeEvent.layout.height;
+                reveal(); // the sheet just shrank for the keyboard
+              }}
             >
-              <View style={[styles.row, { justifyContent: "space-between" }]}>
-                <Text
-                  accessibilityRole="header"
-                  style={[styles.title, { flex: 1 }]}
-                >
-                  {title}
-                </Text>
-                <Button title="Close" onPress={onClose} />
+              <View
+                ref={content}
+                collapsable={false}
+                style={{ gap: styles.content.gap }}
+              >
+                <View style={[styles.row, { justifyContent: "space-between" }]}>
+                  <Text
+                    accessibilityRole="header"
+                    style={[styles.title, { flex: 1 }]}
+                  >
+                    {title}
+                  </Text>
+                  <Button title="Close" onPress={onClose} />
+                </View>
+                {children}
               </View>
-              {children}
             </ScrollView>
           </KeyboardAvoidingView>
+          <KeyboardSpacer />
         </SafeAreaView>
       </View>
     </Modal>
