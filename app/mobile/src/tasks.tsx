@@ -35,17 +35,32 @@ export function focusData(snapshot: Snapshot, task: Task) {
     ? { from_task_id: prior.id, from_version: prior.version }
     : {};
 }
+/** A task's planned time (its start time): the earliest time block, if it has one. */
+export function taskBlock(snapshot: Snapshot | null, taskId?: string) {
+  if (!snapshot || !taskId) return undefined;
+  return [...(snapshot.blocks || [])]
+    .filter((b) => b.task_id === taskId)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+}
+
+type Block = Snapshot["blocks"][number];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 export function TaskEditor({
   task,
   onClose,
   onSaved,
   initialDue = "",
+  block,
 }: {
   task: Task | null;
   onClose: () => void;
   onSaved: () => void;
   /** A new task created from a calendar day starts due on that day. */
   initialDue?: string;
+  /** The task's current time block (its start time), when it has one. */
+  block?: Block;
 }) {
   const { timezone } = useWorkspace();
   const [title, setTitle] = useState(task?.title || "");
@@ -60,6 +75,14 @@ export function TaskEditor({
     task?.deadline_at ? wallClock(task.deadline_at, zone) : "",
   );
   const [minutes, setMinutes] = useState(String(task?.estimated_minutes || 30));
+  // Start time (Manoj, 2026-12-02): when he plans to begin. It is the task's time block,
+  // as long as the estimate; the reminder call rings 5 minutes before it.
+  const [startDay, setStartDay] = useState(
+    block ? dayKey(new Date(block.starts_at), zone) : "",
+  );
+  const [startTime, setStartTime] = useState(
+    block ? wallClock(block.starts_at, zone) : "",
+  );
   // The folder (its colour in lists and the graph); old tasks' words like "work" mean none.
   const [folder, setFolder] = useState(asFolder(task?.area));
   const [busy, setBusy] = useState(false);
@@ -70,6 +93,11 @@ export function TaskEditor({
     try {
       if (!title.trim() || !goal.trim())
         throw new Error("Add a title and a goal.");
+      if (startTime && !HHMM.test(startTime))
+        throw new Error("Write the start time like 09:30.");
+      const startOn = startDay || due || dayKey(new Date(), zone);
+      if (startTime && !DAY.test(startOn))
+        throw new Error("Write the start date like 2026-12-24.");
       const data = {
         title,
         objective: task?.objective || goal,
@@ -94,12 +122,27 @@ export function TaskEditor({
               : zonedInstant(deadlineDay, deadlineTime, zone)
             : null,
       };
-      await api.plan(
+      const saved = (await api.plan(
         task ? "task.update" : "task.create",
         data,
         task?.id,
         task?.version,
-      );
+      )) as { id?: string };
+      const id = task?.id || saved?.id;
+      if (id && startTime) {
+        const slot = {
+          task_id: id,
+          start: `${startOn}T${startTime}`,
+          duration_minutes: Number(minutes) || 30,
+          timezone: zone,
+          reason: "Start time set on the task",
+        };
+        if (block)
+          await api.plan("block.update", slot, block.id, block.version);
+        else await api.plan("block.create", slot);
+      } else if (id && block && !startTime) {
+        await api.plan("block.remove", {}, block.id, block.version);
+      }
       onSaved();
       onClose();
     } catch (e) {
@@ -142,6 +185,19 @@ export function TaskEditor({
         value={due}
         onChangeText={setDue}
         autoCapitalize="none"
+      />
+      <Text style={styles.subtitle}>Start · optional · {zone}</Text>
+      <Field
+        label="Start date (YYYY-MM-DD) · empty means the due date"
+        value={startDay}
+        onChangeText={setStartDay}
+        autoCapitalize="none"
+      />
+      <Field
+        label="Start time (HH:mm)"
+        value={startTime}
+        onChangeText={setStartTime}
+        keyboardType="numbers-and-punctuation"
       />
       <Text style={styles.subtitle}>Exact deadline · optional · {zone}</Text>
       <Field
@@ -265,6 +321,35 @@ export function TaskDetails({
           disabled={busy}
           onPress={() => setEdit(true)}
         />
+        <Button
+          title="Delete task"
+          disabled={busy}
+          onPress={() =>
+            // Manoj, 2026-12-02: delete completely. Asked first: it cannot be undone.
+            Alert.alert(
+              "Delete this task?",
+              `${task.title} and its history are deleted for good. This cannot be undone.`,
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Delete",
+                  style: "destructive",
+                  onPress: () =>
+                    void api
+                      .plan("task.delete", {}, task.id, task.version)
+                      .then(() => (onChanged(), onClose()))
+                      .catch((e) =>
+                        setError(
+                          e instanceof Error
+                            ? e.message
+                            : "Could not delete it.",
+                        ),
+                      ),
+                },
+              ],
+            )
+          }
+        />
       </View>
       {!task.done && (
         <>
@@ -289,6 +374,7 @@ export function TaskDetails({
       <ErrorText message={error} />
       {edit && (
         <TaskEditor
+          block={taskBlock(snapshot, task.id)}
           task={{
             ...task,
             dependencies:

@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
-import { TaskDetails, TaskEditor } from "./tasks";
+import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
 import {
   type Item,
   PRIORITY,
@@ -375,6 +375,9 @@ export function TaskList({
         <TaskEditor
           task={editing === "new" ? null : editing}
           initialDue={newDue}
+          block={
+            editing === "new" ? undefined : taskBlock(snapshot, editing.id)
+          }
           onClose={() => setEditing(null)}
           onSaved={changed}
         />
