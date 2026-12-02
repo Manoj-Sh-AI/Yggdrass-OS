@@ -35,7 +35,7 @@ private const val CLOSED = "app.yggdras.mobile.CALL_CLOSED"
 // Missed calls (Manoj, 2026-12-02): one notification that counts them, with Call Back on the
 // left and Later on the right. Later hides it and shows it again, quietly, three hours on.
 private const val MISSED_CHANNEL = "yggdras-missed-calls"
-private const val MISSED_ID = 19431
+private const val MISSED_ID = 19451 // 19421: audio service, 19431: app update (YggdrasUpdater)
 internal const val MISSED_LATER = "app.yggdras.mobile.MISSED_LATER"
 internal const val MISSED_AGAIN = "app.yggdras.mobile.MISSED_AGAIN"
 internal const val LATER_MS = 3L * 60 * 60 * 1000

@@ -66,3 +66,20 @@ it("Later hides it and shows it again, without ringing, three hours on", () => {
     /NotificationChannel\(MISSED_CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT\)/,
   );
 });
+
+// 2026-12-02: the missed-call notification first reused the app-update id (19431), so one
+// replaced or cancelled the other. Every fixed notification id must be unique.
+it("never shares a fixed notification id with another native notification", () => {
+  const updater = readFileSync(
+    join(__dirname, "../native/YggdrasUpdater.kt"),
+    "utf8",
+  );
+  const ids = [...(source + updater).matchAll(/\b(19[0-9]{3})\b/g)].map((m) =>
+    Number(m[1]),
+  );
+  const missed = Number(source.match(/MISSED_ID = (\d+)/)?.[1]);
+  expect(missed).toBe(19451);
+  for (const used of [19421, 19431]) expect(ids).toContain(used); // the others in use
+  for (const offset of [0, 1, 2])
+    expect([19421, 19431]).not.toContain(missed + offset);
+});
