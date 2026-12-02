@@ -58,7 +58,7 @@ class Brief:
 def brief_key(source_key: str) -> str:
     """A snoozed, retried or clarifying reminder reuses its original briefing:
     'snooze:<n>:<key>', 'retry:<n>:<key>' or 'clarify:<n>:<key>' -> '<key>'."""
-    if source_key.startswith(("snooze:", "retry:", "clarify:")):
+    if source_key.startswith(("snooze:", "retry:", "clarify:", "callback:")):
         return source_key.split(":", 2)[2]
     return source_key
 
@@ -717,12 +717,16 @@ class Answerer:
         return f"{self.brief.summary} {question(self.schedule)}"
 
     def opening(self) -> str:
+        if (self.schedule or {}).get("reason") == CALLBACK:
+            return f"Thanks for calling back, sir. {self.first_words()}"
         if str((self.schedule or {}).get("reason") or "").startswith(CLARIFY):
             return f"Sorry to ring back, sir. {self.first_words()}"
         return f"{greeting()}, sir. {self.first_words()}"
 
     def announcement(self) -> str:
         """Spoken into a call already running when this reminder comes due."""
+        if (self.schedule or {}).get("reason") == CALLBACK:
+            return f"One more you missed, sir. {self.first_words()}"
         return f"Pardon the interruption, sir. {self.first_words()}"
 
     def awaited(self, last: str) -> str | None:
@@ -937,6 +941,65 @@ def after_hang_up(database, call_id, schedule, words: str, *, actions, title: st
         except Exception:  # noqa: BLE001 -- unsure: ask him rather than guess
             question = fallback
     return clarify(database, call_id, schedule, question, now)
+
+
+# ------------------------------------------------------------------ calling back
+
+
+CALLBACK = "Call back"  # the reason on reminders a call-back brings into the call
+CALLBACK_WINDOW = timedelta(hours=12)  # missed calls older than this are not raised again
+CALLBACK_GAP = timedelta(seconds=90)  # one missed item at a time, while he is on the call
+CALLBACK_MAX = 3
+
+
+def missed_items(db, now: datetime) -> list[dict]:
+    """The reminders of recent missed calls that still matter, newest first, one per item
+    and kind: the item still exists and he has not already answered about it by voice."""
+    from .call_outcomes import occurrence
+
+    seen, out = set(), []
+    for row in db.execute(
+        "SELECT s.* FROM app.call_schedules s JOIN app.calls c ON c.id=s.call_id "
+        "WHERE c.state='missed' AND c.created_at>%s AND s.source_type = ANY(%s) "
+        "ORDER BY c.created_at DESC, s.due_at DESC",
+        (now - CALLBACK_WINDOW, list(SOURCES)),
+    ).fetchall():
+        key = (row["source_type"], str(row["source_id"]), is_end(row))
+        if key in seen:
+            continue
+        seen.add(key)
+        item = item_for(db, row)
+        if item is None:
+            continue
+        kind, item_id, day = occurrence(item)
+        if db.execute(
+            "SELECT 1 FROM app.item_outcomes WHERE item_kind=%s AND item_id=%s AND occurrence=%s "
+            "AND decided_by='voice' LIMIT 1",
+            (kind, str(item_id), day),
+        ).fetchone():
+            continue
+        out.append(row)
+        if len(out) == CALLBACK_MAX:
+            break
+    return out
+
+
+def call_back(db, call_id, now: datetime) -> int:
+    """Manoj tapped Call Back (2026-12-02): the call opens with the newest missed reminder;
+    the others follow one at a time while he stays on the call. Returns how many."""
+    from uuid import uuid4
+
+    items = missed_items(db, now)
+    for n, row in enumerate(items):
+        db.execute(
+            "INSERT INTO app.call_schedules(id,kind,due_at,reason,source_key,source_type,source_id,"
+            "source_revision,state,call_id) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (uuid4(), row["kind"], now + CALLBACK_GAP * n, CALLBACK,
+             f"callback:{uuid4().hex[:8]}:{brief_key(row['source_key'])}", row["source_type"],
+             row["source_id"], row["source_revision"], "rung" if n == 0 else "pending",
+             call_id if n == 0 else None),
+        )  # fmt: skip
+    return len(items)
 
 
 def run_command(db, op, identifier, version, data=None):
