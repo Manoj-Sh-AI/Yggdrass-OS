@@ -13,7 +13,6 @@ import {
   SectionList,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { api } from "./api";
@@ -123,6 +122,9 @@ export function TaskList({
   } | null>(null);
   const [failure, setFailure] = useState("");
   const now = Date.now();
+  // A new task starts due on the day this list shows (no date in Inbox).
+  const newDue =
+    mode === "today" ? day : mode === "upcoming" ? addDays(day, 1) : "";
 
   useEffect(() => {
     if (!toast) return;
@@ -310,18 +312,9 @@ export function TaskList({
         />
       )}
       {mode !== "done" && (
-        <QuickAdd
-          due={
-            mode === "today"
-              ? day
-              : mode === "upcoming"
-                ? addDays(day, 1)
-                : null
-          }
-          timezone={timezone}
-          onAdded={(title) => (changed(), setToast({ text: `Added ${title}` }))}
-          onError={setFailure}
-        />
+        // Opens the full form (Manoj, 2026-12-02): title, folder, goal, due date, deadline
+        // and estimate, starting on the day this list shows.
+        <NewTaskButton onPress={() => setEditing("new")} />
       )}
       {toast && (
         <View style={local.toast} accessibilityLiveRegion="polite">
@@ -371,6 +364,7 @@ export function TaskList({
       {editing && (
         <TaskEditor
           task={editing === "new" ? null : editing}
+          initialDue={newDue}
           onClose={() => setEditing(null)}
           onSaved={changed}
         />
@@ -577,64 +571,17 @@ function Row({
   );
 }
 
-function QuickAdd({
-  due,
-  timezone,
-  onAdded,
-  onError,
-}: {
-  due: string | null;
-  timezone: string;
-  onAdded: (title: string) => void;
-  onError: (message: string) => void;
-}) {
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function add() {
-    const name = title.trim();
-    if (!name || busy) return;
-    setBusy(true);
-    try {
-      await api.plan("task.create", {
-        title: name,
-        objective: name,
-        description: "",
-        area: "cross",
-        due_date: due,
-        estimated_minutes: 30,
-        timezone,
-        priority: 2,
-        effort: "unspecified",
-        tags: [],
-        goal_id: null,
-        project_id: null,
-        parent_id: null,
-        dependencies: [],
-        deadline_at: null,
-      });
-      setTitle("");
-      onAdded(name);
-    } catch (e) {
-      onError(e instanceof Error ? e.message : "Could not add the task.");
-    } finally {
-      setBusy(false);
-    }
-  }
+function NewTaskButton({ onPress }: { onPress: () => void }) {
   return (
-    <View style={local.quickAdd}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New task"
+      onPress={onPress}
+      style={({ pressed }) => [local.quickAdd, pressed && local.pressed]}
+    >
       <Feather name="plus" size={20} color={color.muted} />
-      <TextInput
-        value={title}
-        onChangeText={setTitle}
-        onSubmitEditing={() => void add()}
-        blurOnSubmit={false}
-        returnKeyType="done"
-        placeholder={due ? "New task" : "New task, no date"}
-        placeholderTextColor={color.faint}
-        accessibilityLabel="New task"
-        style={local.quickInput}
-      />
-    </View>
+      <Text style={local.quickText}>New task</Text>
+    </Pressable>
   );
 }
 
@@ -744,7 +691,8 @@ const local = StyleSheet.create({
     borderColor: color.glassBorder,
     backgroundColor: color.surfaceLow,
   },
-  quickInput: { flex: 1, ...text.base, color: color.text, minHeight: touchMin },
+  quickText: { flex: 1, ...text.base, color: color.muted },
+  pressed: { backgroundColor: color.selected },
   toast: {
     position: "absolute",
     left: space(4),
