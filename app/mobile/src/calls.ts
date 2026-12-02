@@ -63,6 +63,10 @@ export const ringer = {
     await SecureStore.deleteItemAsync("yggdras.push.enabled");
     await SecureStore.deleteItemAsync("yggdras.push.device");
   },
+  /** Clears the missed-call notification and its count (he called back or answered). */
+  clearMissed() {
+    if (Platform.OS === "android") NativeModules.YggdrasCalls?.clearMissed?.();
+  },
   async stop(callId: string) {
     NativeModules.YggdrasCalls?.cancelCallNotification(callId);
     await Notifications.dismissNotificationAsync(`call-${callId}`);

@@ -4,7 +4,10 @@ import { join } from "path";
 
 // The call ringing lives in Kotlin (no JS test can run it); this pins its contract.
 // Manoj, 2026-11-28: every call vibrates like a phone call, and rings on sound mode.
-const source = readFileSync(join(__dirname, "../native/YggdrasCalls.kt"), "utf8");
+const source = readFileSync(
+  join(__dirname, "../native/YggdrasCalls.kt"),
+  "utf8",
+);
 
 it("rings on a new channel with a phone-call vibration, and retires the old one", () => {
   expect(source).toContain('private const val CHANNEL = "yggdras-calls-v4"');
@@ -21,16 +24,45 @@ it("keeps ringing and vibrating until the call is handled", () => {
 });
 
 it("vibrates on vibrate mode; only silent mode and Do Not Disturb keep it quiet", () => {
-  expect(source).toContain("if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return");
-  expect(source).not.toContain("if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return");
-  expect(source).toContain("if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {");
+  expect(source).toContain(
+    "if (audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return",
+  );
+  expect(source).not.toContain(
+    "if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return",
+  );
+  expect(source).toContain(
+    "if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {",
+  );
   expect(source).toContain("setBypassDnd(false)");
 });
-
 
 it("shows Start and Remove only on a call about something starting", () => {
   expect(isStartCall("Swim session · starts 09:30")).toBe(true);
   expect(isStartCall("Swim session · ends 10:15")).toBe(false);
   expect(isStartCall("Yggdras check-in")).toBe(false);
   expect(isStartCall(undefined)).toBe(false);
+});
+
+// Manoj, 2026-12-02: a missed call leaves one counting notification, Call Back left, Later right.
+it("shows missed calls as one counting notification with Call Back and Later", () => {
+  expect(source).toContain(
+    '"You missed a call with Yggdras" else "$count missed calls with Yggdras"',
+  );
+  expect(source).toMatch(
+    /addAction\(0, "Call Back", callBack\)[\s\S]*addAction\(0, "Later", later\)/,
+  );
+  expect(source).toContain(
+    'if (message.data["state"] == "missed") recordMissed(this, id)',
+  );
+  expect(source).toContain("if (!ids.add(callId)) return");
+  expect(source).toContain('Uri.parse("yggdras://calls/callback")');
+});
+
+it("Later hides it and shows it again, without ringing, three hours on", () => {
+  expect(source).toContain("LATER_MS = 3L * 60 * 60 * 1000");
+  expect(source).toContain("SystemClock.elapsedRealtime() + LATER_MS");
+  expect(source).toContain("MISSED_AGAIN -> showMissed(context)");
+  expect(source).toMatch(
+    /NotificationChannel\(MISSED_CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT\)/,
+  );
 });

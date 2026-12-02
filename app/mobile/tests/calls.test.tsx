@@ -47,6 +47,7 @@ jest.mock("../src/calls", () => ({
     reconcile: jest.fn().mockResolvedValue(undefined),
     ringInApp: jest.fn(),
     overLockScreen: jest.fn(),
+    clearMissed: jest.fn(),
   },
 }));
 const cap = { mode: "disabled", voice_ready: false, push_ready: false };
@@ -123,6 +124,25 @@ test("an expired notification action cannot answer a call", async () => {
   await screen.findByText("Live activation is off");
   expect(callCommand).not.toHaveBeenCalled();
   expect(screen.queryByText("Answer")).toBeNull();
+});
+test("Call Back on a missed-call notification starts a call about what was missed", async () => {
+  (Linking.getInitialURL as jest.Mock).mockResolvedValue(
+    "yggdras://calls/callback",
+  );
+  (callCommand as jest.Mock).mockResolvedValue({
+    id: "33333333-3333-4333-8333-333333333333",
+    state: "answered",
+    simulated: true,
+  });
+  render(
+    <CallProvider>
+      <Calls />
+    </CallProvider>,
+  );
+  await waitFor(() =>
+    expect(callCommand).toHaveBeenCalledWith("", { callback: true }),
+  );
+  await waitFor(() => expect(ringer.clearMissed).toHaveBeenCalled());
 });
 test("preference failures preserve the entered timezone and show the error", async () => {
   (callApi.savePreferences as jest.Mock).mockRejectedValue(

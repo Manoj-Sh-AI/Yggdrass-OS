@@ -143,13 +143,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
     reports.current = task;
     return task;
   }
-  async function join(path: string) {
+  async function join(path: string, data: object = {}) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError("");
     try {
-      const value = await callCommand<Call & Access>(path);
+      const value = await callCommand<Call & Access>(path, data);
+      ringer.clearMissed(); // he called back or answered: the missed count starts over
       current.current = value;
       setActive(value);
       setRinging(null);
@@ -182,6 +183,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (value === "active") void refresh();
     });
     async function link(url: string | null) {
+      if (url === "yggdras://calls/callback") {
+        // Call Back on the missed-call notification (2026-12-02): a call that opens with
+        // what he missed.
+        await join("", { callback: true });
+        return;
+      }
       const match = url?.match(
         /^yggdras:\/\/calls\/([a-f0-9-]{36})\?action=(answer|decline)$/i,
       );
