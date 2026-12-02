@@ -143,7 +143,7 @@ export function TaskEditor({
         onChangeText={setDue}
         autoCapitalize="none"
       />
-      <Text style={styles.subtitle}>Exact deadline � optional � {zone}</Text>
+      <Text style={styles.subtitle}>Exact deadline · optional · {zone}</Text>
       <Field
         label="Deadline date (YYYY-MM-DD)"
         value={deadlineDay}

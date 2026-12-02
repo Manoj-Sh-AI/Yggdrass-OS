@@ -38,3 +38,17 @@ test("New task opens the full task form", async () => {
   expect(screen.getByLabelText("Goal")).toBeTruthy();
   expect(screen.getByText("Save task")).toBeTruthy();
 });
+
+// "Exact deadline � optional �" showed on the phone (2026-12-02): a broken character in
+// the source. No screen text may contain the replacement character.
+test("no source file holds a broken character", () => {
+  const { readdirSync, readFileSync } = require("fs");
+  const { join } = require("path");
+  const folder = join(__dirname, "../src");
+  for (const name of readdirSync(folder))
+    if (/\.(tsx?|js)$/.test(name))
+      expect([
+        name,
+        readFileSync(join(folder, name), "utf8").includes("�"),
+      ]).toEqual([name, false]);
+});
