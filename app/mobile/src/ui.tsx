@@ -1,10 +1,13 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, useRef, type ComponentProps, type ReactNode } from "react";
 import { Feather } from "@expo/vector-icons";
 import {
   ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
+  findNodeHandle,
   StyleSheet,
   Text,
   TextInput,
@@ -224,6 +227,27 @@ export function Sheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  // A sheet is its own window, outside the app's keyboard padding (2026-12-02): it pads
+  // itself and scrolls the field being typed in to just above the keyboard.
+  const scroll = useRef<ScrollView>(null);
+  useEffect(() => {
+    if (!visible) return;
+    const sub = Keyboard.addListener("keyboardDidShow", () => {
+      const field = TextInput.State.currentlyFocusedInput();
+      const handle = field
+        ? findNodeHandle(
+            field as unknown as Parameters<typeof findNodeHandle>[0],
+          )
+        : null;
+      if (handle && scroll.current)
+        scroll.current.scrollResponderScrollNativeHandleToKeyboard(
+          handle,
+          space(6),
+          true,
+        );
+    });
+    return () => sub.remove();
+  }, [visible]);
   return (
     <Modal
       visible={visible}
@@ -234,21 +258,24 @@ export function Sheet({
       <View style={styles.root}>
         <Scenery />
         <SafeAreaView style={styles.screen}>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.content}
-          >
-            <View style={[styles.row, { justifyContent: "space-between" }]}>
-              <Text
-                accessibilityRole="header"
-                style={[styles.title, { flex: 1 }]}
-              >
-                {title}
-              </Text>
-              <Button title="Close" onPress={onClose} />
-            </View>
-            {children}
-          </ScrollView>
+          <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
+            <ScrollView
+              ref={scroll}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.content}
+            >
+              <View style={[styles.row, { justifyContent: "space-between" }]}>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.title, { flex: 1 }]}
+                >
+                  {title}
+                </Text>
+                <Button title="Close" onPress={onClose} />
+              </View>
+              {children}
+            </ScrollView>
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </View>
     </Modal>
