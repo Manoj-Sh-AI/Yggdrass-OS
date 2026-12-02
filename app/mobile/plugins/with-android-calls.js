@@ -47,6 +47,16 @@ module.exports = function (config) {
         "android:foregroundServiceType": "microphone",
       },
     });
+    // Later on the missed-call notification (2026-12-02): hides it, shows it again in 3 h.
+    app.receiver = (app.receiver || []).filter(
+      (r) => r.$["android:name"] !== ".YggdrasMissedReceiver",
+    );
+    app.receiver.push({
+      $: {
+        "android:name": ".YggdrasMissedReceiver",
+        "android:exported": "false",
+      },
+    });
     app.activity = (app.activity || []).filter(
       (a) => a.$["android:name"] !== ".YggdrasIncomingActivity",
     );

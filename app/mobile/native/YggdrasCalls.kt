@@ -32,6 +32,13 @@ private val RETIRED_CHANNELS = listOf("yggdras-calls", "yggdras-calls-v2", "yggd
 /** One ring cycle: buzz 1 s, pause 1 s (the shape of a phone call). Repeats from index 0. */
 internal val RING_VIBRATION = longArrayOf(0, 1000, 1000)
 private const val CLOSED = "app.yggdras.mobile.CALL_CLOSED"
+// Missed calls (Manoj, 2026-12-02): one notification that counts them, with Call Back on the
+// left and Later on the right. Later hides it and shows it again, quietly, three hours on.
+private const val MISSED_CHANNEL = "yggdras-missed-calls"
+private const val MISSED_ID = 19431
+internal const val MISSED_LATER = "app.yggdras.mobile.MISSED_LATER"
+internal const val MISSED_AGAIN = "app.yggdras.mobile.MISSED_AGAIN"
+internal const val LATER_MS = 3L * 60 * 60 * 1000
 private const val RING = 45000L
 private fun notificationId(id: String) = id.hashCode()
 @Suppress("UNUSED_PARAMETER")
@@ -144,6 +151,76 @@ object YggdrasLockScreen {
   }
 }
 
+private fun missedStore(context: Context) =
+  context.getSharedPreferences("yggdras-missed", Context.MODE_PRIVATE)
+
+/** The number of calls missed since he last called back or answered. */
+internal fun missedCount(context: Context): Int =
+  missedStore(context).getStringSet("ids", emptySet())?.size ?: 0
+
+internal fun missedTitle(count: Int): String =
+  if (count <= 1) "You missed a call with Yggdras" else "$count missed calls with Yggdras"
+
+internal fun recordMissed(context: Context, callId: String) {
+  val ids = HashSet(missedStore(context).getStringSet("ids", emptySet()) ?: emptySet())
+  if (!ids.add(callId)) return // the same missed call is never counted twice
+  missedStore(context).edit().putStringSet("ids", ids).apply()
+  showMissed(context)
+}
+
+internal fun showMissed(context: Context) {
+  val count = missedCount(context)
+  if (count == 0) return
+  if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+  val manager = context.getSystemService(NotificationManager::class.java)
+  if (Build.VERSION.SDK_INT >= 26 && manager.getNotificationChannel(MISSED_CHANNEL) == null) {
+    val channel = NotificationChannel(MISSED_CHANNEL, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT)
+    channel.description = "Calls from Yggdras you did not answer."
+    channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    manager.createNotificationChannel(channel)
+  }
+  val back = Intent(Intent.ACTION_VIEW, Uri.parse("yggdras://calls/callback"), context, MainActivity::class.java)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+  val callBack = PendingIntent.getActivity(context, MISSED_ID, back, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val later = PendingIntent.getBroadcast(context, MISSED_ID + 1,
+    Intent(context, YggdrasMissedReceiver::class.java).setAction(MISSED_LATER),
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val notification = NotificationCompat.Builder(context, MISSED_CHANNEL)
+    .setSmallIcon(android.R.drawable.sym_call_missed).setContentTitle(missedTitle(count))
+    .setContentText("Call back to go through it, or later.") // never what the call was about
+    .setCategory(NotificationCompat.CATEGORY_MISSED_CALL).setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+    .setContentIntent(callBack).setAutoCancel(true).setNumber(count)
+    .addAction(0, "Call Back", callBack) // first action: the left button
+    .addAction(0, "Later", later) // second action: the right button
+    .build()
+  manager.notify(MISSED_ID, notification)
+}
+
+/** He called back or answered a call: the missed count starts again from nothing. */
+internal fun clearMissed(context: Context) {
+  missedStore(context).edit().clear().apply()
+  context.getSystemService(NotificationManager::class.java).cancel(MISSED_ID)
+  context.getSystemService(AlarmManager::class.java).cancel(laterAlarm(context))
+}
+
+private fun laterAlarm(context: Context): PendingIntent = PendingIntent.getBroadcast(context, MISSED_ID + 2,
+  Intent(context, YggdrasMissedReceiver::class.java).setAction(MISSED_AGAIN),
+  PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+/** Later: hide the notification now and show it again in three hours (no ring). */
+class YggdrasMissedReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    when (intent.action) {
+      MISSED_LATER -> {
+        context.getSystemService(NotificationManager::class.java).cancel(MISSED_ID)
+        context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+          AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + LATER_MS, laterAlarm(context))
+      }
+      MISSED_AGAIN -> showMissed(context)
+    }
+  }
+}
+
 class YggdrasMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     if (message.data["type"] == "yggdras_routine") {
@@ -156,7 +233,9 @@ class YggdrasMessagingService : ExpoFirebaseMessagingService() {
     val seen = getSharedPreferences("yggdras-call-delivery", MODE_PRIVATE)
     if (message.data["state"] != "ringing") {
       seen.edit().putLong("closed_"+id,System.currentTimeMillis()+120000).apply()
-      stopRing(this, id); return
+      stopRing(this, id)
+      if (message.data["state"] == "missed") recordMissed(this, id)
+      return
     }
     if (seen.getLong("closed_"+id,0)>System.currentTimeMillis()) return
     val expires = try { Instant.parse(message.data["expiresAt"]).toEpochMilli() } catch (_: Exception) { return }
@@ -285,6 +364,7 @@ class YggdrasCallsModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod fun stopAudioService() { context.stopService(Intent(context,YggdrasAudioService::class.java)) }
   @ReactMethod fun cancelCallNotification(id: String) { stopRing(context,id) }
   @ReactMethod fun ensureCallChannel() { ensureCallChannel(context) }
+  @ReactMethod fun clearMissed() { clearMissed(context) }
   @ReactMethod fun ringInApp(id: String, expiresAt: Double) {
     try { UUID.fromString(id) } catch (_: IllegalArgumentException) { return }
     CallRinger.start(context, id, expiresAt.toLong())

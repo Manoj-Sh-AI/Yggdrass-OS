@@ -25,6 +25,11 @@ class CallCommand(Model):
     device: str = Field(min_length=1, max_length=100)
 
 
+class StartCall(CallCommand):
+    # Call Back on the missed-call notification (2026-12-02): open with what he missed.
+    callback: bool = False
+
+
 class CallUpdate(CallCommand):
     version: int = Field(ge=1)
     state: str = Field(pattern="^(connected|reconnecting|failed|ended)$")
@@ -502,6 +507,15 @@ class CallService:
                     active = db.execute(
                         "SELECT id,state FROM app.calls WHERE state IN ('ringing','answered') ORDER BY created_at LIMIT 1"
                     ).fetchone()
+                    if schedule["reason"] == "Call back" and not (
+                        active and active["state"] == "answered"
+                    ):
+                        # A queued call-back item only joins the call he rang back on.
+                        db.execute(
+                            "UPDATE app.call_schedules SET state='cancelled' WHERE id=%s",
+                            (schedule["id"],),
+                        )
+                        continue
                     if (
                         active
                         and active["state"] == "answered"
@@ -764,17 +778,26 @@ def call_router(service, session):
             return row
 
     @r.post("")
-    def start(body: CallCommand, auth=authenticated):
+    def start(body: StartCall, auth=authenticated):
+        from .call_briefs import call_back
+
         service.require_ready()
         identity = session_id(auth)
+
+        def begin():
+            row = service.create(
+                db, direction="inbound", key=body.key, identity=identity, device=body.device
+            )
+            if body.callback:
+                call_back(db, row["id"], service.now())
+            return row
+
         with service.database.connect() as db:
             out = service.receipt(
                 db,
                 body.key,
-                {"start": body.model_dump(), "session": identity},
-                lambda: service.create(
-                    db, direction="inbound", key=body.key, identity=identity, device=body.device
-                ),
+                {"start": body.model_dump(exclude={"callback"}), "session": identity},
+                begin,
             )
             row = db.execute("SELECT * FROM app.calls WHERE id=%s", (out["id"],)).fetchone()
         return {**jsonable_encoder(row), **service.access(row, identity, body.device)}
