@@ -147,9 +147,20 @@ def _routine_start(db, template, task, day, schedule) -> datetime:
 SOURCES = ("event", "routine", "task")  # what a reminder call can be about
 
 
+# A task's planned time block (its start time, 2026-12-02): the earliest one not cancelled.
+TASK_BLOCK = (
+    "LEFT JOIN LATERAL (SELECT b.starts_at AS block_start, b.ends_at AS block_end "
+    "FROM app.execution_blocks b WHERE b.task_id=t.id AND NOT b.cancelled "
+    "ORDER BY b.starts_at LIMIT 1) blk ON true"
+)
+
+
 def task_slot(task) -> tuple[datetime, datetime]:
-    """A task's work slot (Manoj, 2026-11-30): it ends at its deadline and starts its
-    estimate earlier (deadline 20:30, 15 min -> 20:15-20:30; no estimate -> 20:30)."""
+    """A task's work slot. With a start time (a time block, Manoj 2026-12-02) it is that
+    block. Without one it ends at the deadline and starts its estimate earlier (deadline
+    20:30, 15 min -> 20:15-20:30; no estimate -> 20:30; Manoj 2026-11-30)."""
+    if task.get("block_start"):
+        return task["block_start"], task["block_end"]
     end = task["deadline_at"]
     return end - timedelta(minutes=int(task.get("estimated_minutes") or 0)), end
 
@@ -159,8 +170,9 @@ def item_for(db, schedule) -> dict | None:
     kind, source_id = schedule["source_type"], schedule["source_id"]
     if kind == "task":
         row = db.execute(
-            "SELECT * FROM app.tasks WHERE id=%s AND NOT done AND state<>'skipped' "
-            "AND deadline_at IS NOT NULL",
+            "SELECT t.*, blk.* FROM app.tasks t " + TASK_BLOCK + " WHERE t.id=%s "
+            "AND NOT t.done AND t.state<>'skipped' "
+            "AND (t.deadline_at IS NOT NULL OR blk.block_start IS NOT NULL)",
             (source_id,),
         ).fetchone()
         if row:
@@ -383,8 +395,10 @@ def previous_item(db, item, events=True, tasks=True) -> dict | None:
                                        "source_key": ""}))  # fmt: skip
     if tasks:
         for row in db.execute(
-            "SELECT id FROM app.tasks t WHERE NOT done AND state<>'skipped' "
-            "AND template_id IS NULL AND deadline_at>=%s AND deadline_at<=%s AND id<>%s "
+            "SELECT t.id FROM app.tasks t " + TASK_BLOCK + " WHERE NOT t.done "
+            "AND t.state<>'skipped' AND t.template_id IS NULL "
+            "AND coalesce(blk.block_end, t.deadline_at)>=%s "
+            "AND coalesce(blk.block_end, t.deadline_at)<=%s AND t.id<>%s "
             "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
             (low, start, item["id"]),
         ).fetchall():

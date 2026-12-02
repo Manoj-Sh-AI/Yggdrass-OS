@@ -4,11 +4,14 @@ own Tasks switch. Invented records only; no speech, no external calls."""
 
 from datetime import timedelta
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from test_call_service import calls  # noqa: F401 -- the fixture
 from test_planning import send
 
 from yggdress_app.call_briefs import act, item_for
+
+ZONE = ZoneInfo("Europe/Berlin")
 
 
 def make_task(client, clock, minutes_ahead=60, estimate=15, title="Invented swim plan"):
@@ -225,3 +228,58 @@ def test_progress_in_his_own_words_is_logged_without_settling_it(calls):  # noqa
         still_open = db.execute("SELECT count(*) AS n FROM app.tasks WHERE id=%s AND NOT done",
                                (earlier["id"],)).fetchone()["n"]  # fmt: skip
     assert outcomes == 0 and still_open == 1  # logged as progress, still open
+
+
+# ------------------------------------------------------------------ start time and delete
+
+
+def test_a_start_time_rings_before_its_block_not_the_deadline(calls):  # noqa: F811
+    """Manoj, 2026-12-02: a task's start time is its time block; it rings 5 min before."""
+    client, service, clock = calls
+    start = clock[0] + timedelta(minutes=40)
+    made = send(client, "task.create", {
+        "title": "Invented block task", "objective": "Write three invented lines",
+        "estimated_minutes": 30, "timezone": "Europe/Berlin",
+    })  # fmt: skip
+    send(client, "block.create", {
+        "task_id": made["id"], "start": start.astimezone(ZONE).replace(tzinfo=None).isoformat(),
+        "end": (start + timedelta(minutes=30)).astimezone(ZONE).replace(tzinfo=None).isoformat(),
+    })  # fmt: skip
+    service.tick()
+    ring = [s for s in schedules(service) if str(s["source_id"]) == made["id"]]
+    kinds = {s["kind"]: s["due_at"] for s in ring}
+    assert kinds["event_start"] == start - timedelta(minutes=5)
+    assert kinds["event_end"] == start + timedelta(minutes=35)
+
+
+def test_delete_removes_a_task_completely(calls):  # noqa: F811
+    client, service, clock = calls
+    made, _ = make_task(client, clock, title="Invented gone")
+    send(client, "task.execute", {"action": "start"}, made["id"], made["version"])
+    service.tick()
+    with service.database.connect() as db:
+        version = db.execute("SELECT version FROM app.tasks WHERE id=%s", (made["id"],)).fetchone()
+    out = send(client, "task.delete", {}, made["id"], version["version"])
+    assert out["deleted"] is True
+    with service.database.connect() as db:
+        for table in ("tasks", "execution_sessions", "task_history"):
+            column = "id" if table == "tasks" else "task_id"
+            assert (
+                db.execute(
+                    f"SELECT count(*) AS n FROM app.{table} WHERE {column}=%s", (made["id"],)
+                ).fetchone()["n"]
+                == 0
+            )
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM app.call_schedules WHERE source_id=%s AND state='pending'",
+                (made["id"],),
+            ).fetchone()["n"]
+            == 0
+        )
+
+
+def test_a_stale_delete_is_refused(calls):  # noqa: F811
+    client, _, clock = calls
+    made, _ = make_task(client, clock, title="Invented kept")
+    send(client, "task.delete", {}, made["id"], made["version"] + 5, status=409)

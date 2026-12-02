@@ -165,6 +165,7 @@ class Command(Model):
         "task.create",
         "task.update",
         "task.execute",
+        "task.delete",
         "focus.switch",
         "goal.create",
         "goal.update",

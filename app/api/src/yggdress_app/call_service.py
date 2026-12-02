@@ -312,16 +312,18 @@ class CallService:
                                  "event_end", row["ends_at"] + END_AFTER, "event", row["id"],
                                  row["version"])))  # fmt: skip
         if pref["scheduled"] and pref.get("tasks", True):
-            from .call_briefs import task_slot
+            from .call_briefs import TASK_BLOCK, task_slot
 
             # Tasks with a deadline (Manoj, 2026-11-30): ring LEAD before the work slot and
             # END_AFTER past the deadline. Routine occurrences ring as routines; a task
             # linked to an event rings with that event.
             for row in db.execute(
-                "SELECT t.id,t.version,t.deadline_at,t.estimated_minutes,t.state FROM app.tasks t "
+                "SELECT t.id,t.version,t.deadline_at,t.estimated_minutes,t.state,blk.* "
+                "FROM app.tasks t " + TASK_BLOCK + " "
                 "WHERE NOT t.done AND t.state NOT IN ('skipped','completed') "
-                "AND t.template_id IS NULL AND t.deadline_at IS NOT NULL "
-                "AND t.deadline_at > %s AND t.deadline_at < %s "
+                "AND t.template_id IS NULL "
+                "AND coalesce(blk.block_end, t.deadline_at) > %s "
+                "AND coalesce(blk.block_start, t.deadline_at) < %s "
                 "AND NOT EXISTS (SELECT 1 FROM app.event_task_links l WHERE l.task_id=t.id)",
                 (now - timedelta(minutes=2) - END_AFTER, horizon),
             ).fetchall():
