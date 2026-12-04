@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { onSessionExpired, restore, session, signIn } from "./src/api";
+import { api, onSessionExpired, restore, session, signIn } from "./src/api";
 import { CallProvider, Calls, useCalls } from "./src/call-ui";
 import { useSelfUpdate } from "./src/self-update";
 import { Calendar } from "./src/calendar";
@@ -33,7 +33,10 @@ import {
   styles,
   colors,
 } from "./src/ui";
-import { Workspace } from "./src/workspace";
+import { planningKey, useWorkspace, Workspace } from "./src/workspace";
+import { addDays, dayKey, monthRange } from "./src/dates";
+import { clearStore, ensure } from "./src/store";
+import { clearPersistence, startPersistence } from "./src/persist";
 import { KeyboardSpacer, useKeyboardOpen } from "./src/keyboard";
 import { Feather } from "@expo/vector-icons";
 import { color, radius, space, text as type, weight } from "./src/tokens";
@@ -59,6 +62,40 @@ const moreTabs: Tab[] = [
   "settings",
   "calls",
 ];
+/**
+ * Load once, keep it (Manoj, 2026-12-04): right after sign-in, fetch today's window and this
+ * month, then open Tasks, Calendar, Notes and Graph out of sight, so every first visit is
+ * instant. Chat is not opened here: it starts a new session when he opens it.
+ */
+function Warmup({ onWarm }: { onWarm: (tabs: Tab[]) => void }) {
+  const { timezone } = useWorkspace();
+  useEffect(() => {
+    const day = dayKey(new Date(), timezone);
+    const start = addDays(day, -1);
+    const end = addDays(day, 60);
+    void ensure(
+      planningKey(start, end, timezone),
+      () => api.planning(start, end, timezone),
+      60000,
+      { persist: true },
+    ).catch(() => {});
+    const month = monthRange(day.slice(0, 7));
+    void ensure(
+      planningKey(month.start, month.end, timezone),
+      () => api.planning(month.start, month.end, timezone),
+      60000,
+      { persist: true },
+    ).catch(() => {});
+    const timer = setTimeout(
+      () => onWarm(["tasks", "calendar", "notes", "graph"]),
+      2500,
+    );
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timezone]);
+  return null;
+}
+
 /** Native updates install only while no call is ringing or in progress. */
 function SelfUpdate() {
   useSelfUpdate(useCalls().callBusy);
@@ -88,6 +125,10 @@ function Application() {
       }),
     [ready],
   );
+  useEffect(() => {
+    // The phone's copy of cached data, before anything renders (load once, keep it).
+    void startPersistence();
+  }, []);
   useEffect(() => {
     let live = true;
     void restore()
@@ -209,6 +250,14 @@ function Application() {
     <Workspace>
       <CallProvider>
         <SelfUpdate />
+        <Warmup
+          onWarm={(tabs) =>
+            setVisited((all) => [
+              ...all,
+              ...tabs.filter((t) => !all.includes(t)),
+            ])
+          }
+        />
         <View style={styles.screen}>
           <Sheet
             visible={reauthenticate}
@@ -255,6 +304,8 @@ function Application() {
                 <Settings
                   active={tab === value}
                   onLogout={() => {
+                    clearStore();
+                    void clearPersistence();
                     setReady(false);
                     setTab("today");
                     setVisited(["today"]);

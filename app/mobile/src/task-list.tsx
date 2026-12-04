@@ -18,6 +18,7 @@ import {
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
 import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
+import { useStore } from "./store";
 import {
   type Item,
   PRIORITY,
@@ -38,7 +39,7 @@ import {
 import type { Snapshot, Task } from "./types";
 import { asFolder, folderColor } from "./folder-colors";
 import { ErrorText, Loading, Sheet, styles } from "./ui";
-import { useWorkspace } from "./workspace";
+import { planningKey, useWorkspace } from "./workspace";
 
 /**
  * Tasks (design pass 2, Manoj 2026-11-29): Today · Upcoming · Inbox · Done, the Things 3 /
@@ -68,29 +69,26 @@ const PRIORITY_COLOR: Record<number, string> = {
 
 /** Planning data from yesterday to 60 days ahead (the API allows at most 63): Upcoming must not stop at the month end. */
 function useWindow(active: boolean) {
-  const { timezone, revision, changed } = useWorkspace();
+  // Load once, keep it (2026-12-04): Today and Tasks share one cached window; switching tabs
+  // shows it at once and only a stale window refreshes, quietly.
+  const { timezone, changed } = useWorkspace();
   const day = dayKey(new Date(), timezone);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    setLoading(true);
-    api
-      .planning(addDays(day, -1), addDays(day, 60), timezone)
-      .then((s) => live && (setSnapshot(s), setError("")))
-      .catch(
-        (e) =>
-          live &&
-          setError(e instanceof Error ? e.message : "Could not load tasks."),
-      )
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
-  }, [active, day, timezone, revision]);
-  return { snapshot, error, loading, changed, day, timezone };
+  const start = addDays(day, -1);
+  const end = addDays(day, 60);
+  const { data, error, loading, refresh } = useStore<Snapshot>(
+    planningKey(start, end, timezone),
+    () => api.planning(start, end, timezone),
+    { active, maxAge: 60000, persist: true },
+  );
+  return {
+    snapshot: data ?? null,
+    error,
+    loading,
+    changed,
+    refresh,
+    day,
+    timezone,
+  };
 }
 
 export function TaskList({

@@ -23,6 +23,8 @@ jest.mock("../src/api", () => ({
   },
 }));
 jest.mock("../src/workspace", () => ({
+  planningKey: (start: string, end: string, tz: string) =>
+    `planning:${start}:${end}:${tz}`,
   useWorkspace: () => ({
     timezone: "Europe/Berlin",
     revision: 0,
