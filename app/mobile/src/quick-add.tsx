@@ -1,10 +1,9 @@
 import { useMemo, useState, type ComponentProps } from "react";
 import { Feather } from "@expo/vector-icons";
-import DateTimePicker, {
-  DateTimePickerAndroid,
-} from "@react-native-community/datetimepicker";
 import {
+  Alert,
   Modal,
+  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -85,11 +84,6 @@ export function QuickAdd({
   const [folders, setFolders] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [iosPicker, setIosPicker] = useState<{
-    mode: "date" | "time";
-    value: Date;
-    done: (d: Date) => void;
-  } | null>(null);
 
   const parsed = useMemo(
     () => parseQuick(raw, today, ignored),
@@ -126,21 +120,37 @@ export function QuickAdd({
     folder,
   });
 
+  /** The phone's own date or time dialog (Android); a value comes back as text. */
   function openPicker(
     mode: "date" | "time",
     value: Date,
     done: (d: Date) => void,
   ) {
-    if (Platform.OS === "android")
-      DateTimePickerAndroid.open({
-        mode,
-        value,
-        is24Hour: true,
-        onChange: (event, date) => {
-          if (event.type === "set" && date) done(date);
-        },
-      });
-    else setIosPicker({ mode, value, done });
+    const native = NativeModules.YggdrasCalls;
+    if (Platform.OS !== "android" || !native?.pickDate) {
+      Alert.alert("Write it in the line", "For example: tomorrow 7am.");
+      return;
+    }
+    const answer: Promise<string | null> =
+      mode === "date"
+        ? native.pickDate(
+            value.getFullYear(),
+            value.getMonth() + 1,
+            value.getDate(),
+          )
+        : native.pickTime(value.getHours(), value.getMinutes());
+    void answer.then((text) => {
+      if (!text) return;
+      const next = new Date(value);
+      if (mode === "date") {
+        const [y, m, d] = text.split("-").map(Number);
+        next.setFullYear(y, m - 1, d);
+      } else {
+        const [h, min] = text.split(":").map(Number);
+        next.setHours(h, min);
+      }
+      done(next);
+    });
   }
   const asDate = (d?: string, t?: string) => {
     const [y, m, dd] = (d || today).split("-").map(Number);
@@ -387,17 +397,6 @@ export function QuickAdd({
             />
           </ScrollView>
           {folders && <FolderPicker value={folder} onChange={setFolder} />}
-          {iosPicker && (
-            <DateTimePicker
-              mode={iosPicker.mode}
-              value={iosPicker.value}
-              display="spinner"
-              onChange={(_e, d) => {
-                if (d) iosPicker.done(d);
-                setIosPicker(null);
-              }}
-            />
-          )}
           <ErrorText message={error} />
           <View style={local.actions}>
             <Pressable

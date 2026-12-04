@@ -108,3 +108,11 @@ it("shows a phone-call screen when the app is closed", () => {
   );
   expect(source).toContain("setContentView(incomingLayout(this)");
 });
+
+// 2026-12-04: quick add uses Android's own date and time dialogs from this module.
+it("opens Android's date and time dialogs for quick add", () => {
+  expect(source).toContain("@ReactMethod fun pickDate(");
+  expect(source).toContain("@ReactMethod fun pickTime(");
+  expect(source).toContain("DatePickerDialog(activity");
+  expect(source).toContain("TimePickerDialog(activity");
+});

@@ -474,6 +474,30 @@ class YggdrasCallsModule(private val context: ReactApplicationContext) : ReactCo
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread { YggdrasLockScreen.set(activity, value) }
   }
+  // Quick add (2026-12-04): Android's own date and time dialogs, resolved as "YYYY-MM-DD" /
+  // "HH:mm", or null when dismissed. Plain platform dialogs: no extra native library.
+  @ReactMethod fun pickDate(year: Int, month: Int, day: Int, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    activity.runOnUiThread {
+      var done = false
+      val dialog = DatePickerDialog(activity, android.R.style.Theme_DeviceDefault_Dialog, { _, y, m, d ->
+        done = true; promise.resolve(String.format("%04d-%02d-%02d", y, m + 1, d))
+      }, year, month - 1, day)
+      dialog.setOnDismissListener { if (!done) { done = true; promise.resolve(null) } }
+      dialog.show()
+    }
+  }
+  @ReactMethod fun pickTime(hour: Int, minute: Int, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    activity.runOnUiThread {
+      var done = false
+      val dialog = TimePickerDialog(activity, android.R.style.Theme_DeviceDefault_Dialog, { _, h, m ->
+        done = true; promise.resolve(String.format("%02d:%02d", h, m))
+      }, hour, minute, true)
+      dialog.setOnDismissListener { if (!done) { done = true; promise.resolve(null) } }
+      dialog.show()
+    }
+  }
   @ReactMethod fun openFullScreenSettings() {
     if (Build.VERSION.SDK_INT>=34) context.startActivity(Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT",Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
   }
