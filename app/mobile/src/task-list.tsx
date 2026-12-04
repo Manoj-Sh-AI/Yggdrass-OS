@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
+import { feel } from "./haptics";
 import { QuickAdd, type Draft } from "./quick-add";
 import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
 import { useStore } from "./store";
@@ -137,6 +138,7 @@ export function TaskList({
   const complete = useCallback(
     async (task: Task) => {
       setTicked((t) => ({ ...t, [task.id]: true }));
+      feel.done();
       try {
         const out = await api.plan(
           "task.execute",

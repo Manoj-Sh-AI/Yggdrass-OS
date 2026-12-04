@@ -18,6 +18,7 @@ import { addDays, dayKey, formatDate, zonedInstant } from "./dates";
 import { FolderPicker } from "./folder-picker";
 import { asFolder, folderColor } from "./folder-colors";
 import { useKeyboardHeight } from "./keyboard";
+import { feel } from "./haptics";
 import { parseQuick } from "./quick-parse";
 import { color, radius, space, text, touchMin, weight } from "./tokens";
 import { Button, ErrorText } from "./ui";
@@ -238,6 +239,7 @@ export function QuickAdd({
             reason: "Start time set on the task",
           });
       }
+      feel.done();
       onSaved();
       onClose();
     } catch (e) {

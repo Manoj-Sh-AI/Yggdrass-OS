@@ -25,6 +25,7 @@
     "expo-dev-client": "~6.0.0",
     "expo-document-picker": "~14.0.0",
     "expo-file-system": "~19.0.0",
+    "expo-haptics": "~15.0.8",
     "expo-notifications": "~0.32.0",
     "expo-secure-store": "~15.0.0",
     "expo-sharing": "~14.0.0",

@@ -36,6 +36,7 @@ import {
 import { planningKey, useWorkspace, Workspace } from "./src/workspace";
 import { addDays, dayKey, monthRange } from "./src/dates";
 import { clearStore, ensure } from "./src/store";
+import { OfflineBanner } from "./src/offline";
 import { clearPersistence, startPersistence } from "./src/persist";
 import { KeyboardSpacer, useKeyboardOpen } from "./src/keyboard";
 import { Feather } from "@expo/vector-icons";
@@ -259,6 +260,7 @@ function Application() {
           }
         />
         <View style={styles.screen}>
+          <OfflineBanner />
           <Sheet
             visible={reauthenticate}
             title="Sign in again"

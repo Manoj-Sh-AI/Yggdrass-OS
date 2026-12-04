@@ -124,6 +124,21 @@ async function decode(response: Response) {
     );
   return data;
 }
+/** Whether the last request reached the application (2026-12-04: the offline banner). */
+let reachable = true;
+const reachListeners = new Set<(ok: boolean) => void>();
+function reached(ok: boolean) {
+  if (ok === reachable) return;
+  reachable = ok;
+  reachListeners.forEach((l) => l(ok));
+}
+export function onReachability(listener: (ok: boolean) => void) {
+  reachListeners.add(listener);
+  return () => {
+    reachListeners.delete(listener);
+  };
+}
+export const isReachable = () => reachable;
 export async function request<T = unknown>(
   path: string,
   init: RequestInit = {},
@@ -132,23 +147,24 @@ export async function request<T = unknown>(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 30000);
   try {
-    return (await decode(
-      await fetch(`${current.origin}/api/backend/${path}`, {
-        ...init,
-        signal: init.signal || controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Origin: current.origin,
-          Authorization: `Bearer ${current.token}`,
-          ...init.headers,
-        },
-      }),
-    )) as T;
+    const response = await fetch(`${current.origin}/api/backend/${path}`, {
+      ...init,
+      signal: init.signal || controller.signal,
+      headers: {
+        "Content-Type": "application/json",
+        Origin: current.origin,
+        Authorization: `Bearer ${current.token}`,
+        ...init.headers,
+      },
+    });
+    reached(true);
+    return (await decode(response)) as T;
   } catch (failure) {
     if (failure instanceof MobileError) {
       if (failure.status === 401) sessionExpired();
       throw failure;
     }
+    reached(false);
     throw new MobileError(
       0,
       "Cannot reach your application. Check the connection and retry; your draft is still here.",
