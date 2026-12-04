@@ -374,6 +374,8 @@ private fun incomingLayout(context: Context, onAction: (String) -> Unit): androi
   }
   root.addView(TextView(context).apply {
     this.text = "Incoming call"; textSize = 16f; setTextColor(muted)
+    gravity = android.view.Gravity.CENTER_HORIZONTAL
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
   })
   root.addView(TextView(context).apply {
     this.text = "Y"; textSize = 40f; setTextColor(accentInk)
