@@ -358,3 +358,48 @@
   font-size: 11px;
   line-height: 1.25;
 }
+
+/* Phone app (Manoj, 2026-12-04): "the graph view should cover from the top header to the
+   bottom navbar"; details go to a sheet at the bottom of the viewer (graph-embed.css). */
+.brain-graph-short {
+  display: none;
+}
+.native-workspace .brain-graph-page.layer-brain {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin: -16px;
+  padding: 0;
+}
+.native-workspace .brain-graph-heading {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 16px 8px;
+}
+.native-workspace .brain-graph-heading h1 {
+  font-size: var(--text-lg);
+  letter-spacing: 0;
+}
+.native-workspace .brain-graph-actions .button {
+  min-height: var(--touch-min);
+  font-size: var(--text-sm);
+}
+.native-workspace .brain-graph-long,
+.native-workspace .brain-graph-rotate,
+.native-workspace .brain-graph-meta,
+.native-workspace .brain-graph-hint {
+  display: none;
+}
+.native-workspace .brain-graph-short {
+  display: inline;
+}
+.native-workspace .brain-graph-stage {
+  flex: 1;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
