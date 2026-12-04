@@ -71,6 +71,7 @@ async function openChat() {
   await act(async () => {
     jest.advanceTimersByTime(250);
   });
+  fireEvent.press(screen.getByLabelText("Chats and tools")); // the drawer
   fireEvent.press(screen.getByLabelText("Open Invented conversation"));
   await waitFor(() =>
     expect(screen.getByText("An invented saved message")).toBeTruthy(),
@@ -106,4 +107,30 @@ test("failed message submission preserves the complete editable draft", async ()
   expect(
     screen.getByDisplayValue("Do not lose this invented message"),
   ).toBeTruthy();
+});
+
+// Manoj, 2026-12-04: chat opens on a new chat, like Claude's app; the first message creates it.
+test("chat opens on a new chat and the first message creates the conversation", async () => {
+  render(<Chat active />);
+  await act(async () => {
+    jest.advanceTimersByTime(250);
+  });
+  expect(screen.getByText("What's on your mind?")).toBeTruthy();
+  (api.chat as jest.Mock)
+    .mockResolvedValueOnce({ conversation })
+    .mockResolvedValue({});
+  fireEvent.changeText(screen.getByLabelText("Message"), "Plan my week");
+  fireEvent.press(screen.getByLabelText("Send"));
+  await waitFor(() =>
+    expect(api.chat).toHaveBeenCalledWith("conversation.create", {
+      title: "Plan my week",
+    }),
+  );
+  await waitFor(() =>
+    expect(api.chat).toHaveBeenCalledWith(
+      "message.send",
+      { content: "Plan my week", attachment_ids: [], deliver: false },
+      conversation.id,
+    ),
+  );
 });

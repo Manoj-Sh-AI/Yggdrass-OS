@@ -17,7 +17,10 @@ import {
 } from "react-native";
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
+import { feel } from "./haptics";
+import { QuickAdd, type Draft } from "./quick-add";
 import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
+import { useStore } from "./store";
 import {
   type Item,
   PRIORITY,
@@ -38,7 +41,7 @@ import {
 import type { Snapshot, Task } from "./types";
 import { asFolder, folderColor } from "./folder-colors";
 import { ErrorText, Loading, Sheet, styles } from "./ui";
-import { useWorkspace } from "./workspace";
+import { planningKey, useWorkspace } from "./workspace";
 
 /**
  * Tasks (design pass 2, Manoj 2026-11-29): Today · Upcoming · Inbox · Done, the Things 3 /
@@ -68,29 +71,26 @@ const PRIORITY_COLOR: Record<number, string> = {
 
 /** Planning data from yesterday to 60 days ahead (the API allows at most 63): Upcoming must not stop at the month end. */
 function useWindow(active: boolean) {
-  const { timezone, revision, changed } = useWorkspace();
+  // Load once, keep it (2026-12-04): Today and Tasks share one cached window; switching tabs
+  // shows it at once and only a stale window refreshes, quietly.
+  const { timezone, changed } = useWorkspace();
   const day = dayKey(new Date(), timezone);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    setLoading(true);
-    api
-      .planning(addDays(day, -1), addDays(day, 60), timezone)
-      .then((s) => live && (setSnapshot(s), setError("")))
-      .catch(
-        (e) =>
-          live &&
-          setError(e instanceof Error ? e.message : "Could not load tasks."),
-      )
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
-  }, [active, day, timezone, revision]);
-  return { snapshot, error, loading, changed, day, timezone };
+  const start = addDays(day, -1);
+  const end = addDays(day, 60);
+  const { data, error, loading, refresh } = useStore<Snapshot>(
+    planningKey(start, end, timezone),
+    () => api.planning(start, end, timezone),
+    { active, maxAge: 60000, persist: true },
+  );
+  return {
+    snapshot: data ?? null,
+    error,
+    loading,
+    changed,
+    refresh,
+    day,
+    timezone,
+  };
 }
 
 export function TaskList({
@@ -114,6 +114,9 @@ export function TaskList({
   const mode = fixed || picked;
   const [selected, setSelected] = useState<Task | null>(null);
   const [editing, setEditing] = useState<Task | null | "new">(null);
+  // Quick add first (2026-12-04); "More details" hands its draft to the full form.
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<Draft | undefined>(undefined);
   const [moving, setMoving] = useState<Task | null>(null);
   const [ticked, setTicked] = useState<Record<string, true>>({});
   const [toast, setToast] = useState<{
@@ -135,6 +138,7 @@ export function TaskList({
   const complete = useCallback(
     async (task: Task) => {
       setTicked((t) => ({ ...t, [task.id]: true }));
+      feel.done();
       try {
         const out = await api.plan(
           "task.execute",
@@ -324,7 +328,7 @@ export function TaskList({
       {mode !== "done" && (
         // Opens the full form (Manoj, 2026-12-02): title, folder, goal, due date, deadline
         // and estimate, starting on the day this list shows.
-        <NewTaskButton onPress={() => setEditing("new")} />
+        <NewTaskButton onPress={() => setAdding(true)} />
       )}
       {toast && (
         <View style={local.toast} accessibilityLiveRegion="polite">
@@ -371,14 +375,31 @@ export function TaskList({
             </Pressable>
           ))}
       </Sheet>
+      {adding && (
+        <QuickAdd
+          day={newDue || undefined}
+          allowEvent={false}
+          onClose={() => setAdding(false)}
+          onSaved={changed}
+          onMore={(d) => {
+            setAdding(false);
+            setDraft(d);
+            setEditing("new");
+          }}
+        />
+      )}
       {editing && (
         <TaskEditor
           task={editing === "new" ? null : editing}
+          draft={editing === "new" ? draft : undefined}
           initialDue={newDue}
           block={
             editing === "new" ? undefined : taskBlock(snapshot, editing.id)
           }
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setDraft(undefined);
+          }}
           onSaved={changed}
         />
       )}

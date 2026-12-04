@@ -47,6 +47,32 @@ describe("Android routine reminder routes", () => {
   });
 });
 
+describe("call screen buttons", () => {
+  // Manoj, 2026-12-04: Start and Remove on a call did nothing; the proxy refused the path.
+  it("forwards Start / Remove on a call to the application API", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const call = "0b6e7a8c-1f2d-4e3a-9b8c-7d6e5f4a3b2c";
+    const path = ["calls", call, "reminder"];
+    const req = new NextRequest(`${origin}/api/backend/${path.join("/")}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Origin: origin, // the phone sends its origin on every change
+      },
+      body: JSON.stringify({ key: call, action: "start" }),
+    });
+    const response = await proxyPost(req, {
+      params: Promise.resolve({ path }),
+    });
+    expect(response.status).toBe(200);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(
+      `http://127.0.0.1:8912/v1/calls/${call}/reminder`,
+    );
+  });
+});
+
 describe("mobile application proxy", () => {
   it("forwards a device bearer to the application API, never the Brain service", async () => {
     const fetchMock = vi.fn(

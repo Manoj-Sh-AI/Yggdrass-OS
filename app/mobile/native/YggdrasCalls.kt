@@ -27,6 +27,10 @@ import java.util.UUID
 // v4 (2026-11-28, Manoj: "mainly it should vibrate"): a phone-call vibration, one second on,
 // one second off, repeated with the ringtone until the call is answered, declined or expires.
 private const val CHANNEL = "yggdras-calls-v4"
+// Vibrate-only calls (Manoj, 2026-12-04: "even if the sound is 0 it rings loudly"): the same
+// call, on a channel with no sound, used when the ring or notification volume is 0 or the
+// phone is on vibrate. A channel's sound cannot change after creation, so it is its own.
+private const val QUIET_CHANNEL = "yggdras-calls-quiet"
 private const val ROUTINE_CHANNEL = "yggdras-routines"
 private val RETIRED_CHANNELS = listOf("yggdras-calls", "yggdras-calls-v2", "yggdras-calls-v3")
 /** One ring cycle: buzz 1 s, pause 1 s (the shape of a phone call). Repeats from index 0. */
@@ -46,6 +50,33 @@ private fun ringtoneUri(context: Context): Uri = android.provider.Settings.Syste
 private val ringAttributes = AudioAttributes.Builder()
   .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
   .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+
+/**
+ * Whether a call may make a sound: the phone is on sound mode and neither the ring nor the
+ * notification volume is 0. Otherwise it vibrates only (vibrate mode, or a volume at 0), and
+ * silent mode or Do Not Disturb keep it quiet altogether.
+ */
+internal fun callMaySound(context: Context): Boolean {
+  val audio = context.getSystemService(AudioManager::class.java)
+  return audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&
+    audio.getStreamVolume(AudioManager.STREAM_RING) > 0 &&
+    audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0
+}
+
+/** The vibrate-only call channel: no sound, the phone-call vibration. */
+internal fun ensureQuietCallChannel(context: Context) {
+  if (Build.VERSION.SDK_INT < 26) return
+  val manager = context.getSystemService(NotificationManager::class.java)
+  if (manager.getNotificationChannel(QUIET_CHANNEL) != null) return
+  val channel = NotificationChannel(QUIET_CHANNEL, "Calls from Yggdras (vibrate only)", NotificationManager.IMPORTANCE_HIGH)
+  channel.description = "Used when your ring or notification volume is 0: the call vibrates and shows, without sound."
+  channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+  channel.setSound(null, null)
+  channel.enableVibration(true)
+  channel.vibrationPattern = RING_VIBRATION
+  channel.setBypassDnd(false)
+  manager.createNotificationChannel(channel)
+}
 
 /** One call channel, created natively so the JS side can never create it with other settings. */
 internal fun ensureCallChannel(context: Context) {
@@ -100,7 +131,7 @@ internal object CallRinger {
       release()
       ringing = id
       vibrate(context)
-      if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+      if (callMaySound(context)) {
         try {
           player = MediaPlayer().apply {
             setAudioAttributes(ringAttributes)
@@ -249,14 +280,16 @@ class YggdrasMessagingService : ExpoFirebaseMessagingService() {
     edit.putLong(id,expires).apply()
     val manager = getSystemService(NotificationManager::class.java)
     ensureCallChannel(this)
+    ensureQuietCallChannel(this)
+    val sound = callMaySound(this)
     val display = Intent(this, YggdrasIncomingActivity::class.java).putExtra("callId", id).putExtra("expiresAt", expires)
     val full = PendingIntent.getActivity(this, id.hashCode(), display, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     val person = Person.Builder().setName("Yggdras").setImportant(true).build()
-    val notification = NotificationCompat.Builder(this, CHANNEL)
+    val notification = NotificationCompat.Builder(this, if (sound) CHANNEL else QUIET_CHANNEL)
       .setSmallIcon(android.R.drawable.sym_call_incoming).setContentTitle("Yggdras is calling")
       .setContentText("A scheduled check-in").setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setCategory(NotificationCompat.CATEGORY_CALL).setPriority(NotificationCompat.PRIORITY_MAX)
-      .setSound(ringtoneUri(this), AudioManager.STREAM_RING) // Android 7 and older; the channel decides on 8+
+      .apply { if (sound) setSound(ringtoneUri(this@YggdrasMessagingService), AudioManager.STREAM_RING) } // Android 7 and older; the channel decides on 8+
       .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, action(this,id,"decline"), action(this,id,"answer")))
       .setFullScreenIntent(full, true).setOngoing(true).setTimeoutAfter(remaining)
       .setSilent(CallRinger.isRinging(id)) // the open app is already playing the chime
@@ -317,6 +350,76 @@ class YggdrasMessagingService : ExpoFirebaseMessagingService() {
   }
 }
 
+
+/**
+ * The call screen shown over the lock screen when the app is closed (Manoj, 2026-12-04: "the
+ * interface is shitty"). A phone-call layout in the app's own colours (tokens.ts): who is
+ * calling, then round Decline (left) and Answer (right) buttons with labels. The push never
+ * carries the item's details, so the screen names no task or event.
+ */
+private fun incomingLayout(context: Context, onAction: (String) -> Unit): android.view.View {
+  val density = context.resources.displayMetrics.density
+  fun dp(value: Int) = (value * density).toInt()
+  val bg = 0xff232b2d.toInt(); val text = 0xfff6f5ed.toInt(); val muted = 0xffcbd2cc.toInt()
+  val accent = 0xffdce2cf.toInt(); val accentInk = 0xff29342c.toInt()
+  val danger = 0xff602a28.toInt(); val success = 0xff1b4614.toInt()
+  fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(color)
+  }
+  val root = LinearLayout(context).apply {
+    orientation = LinearLayout.VERTICAL
+    gravity = android.view.Gravity.CENTER_HORIZONTAL
+    setBackgroundColor(bg)
+    setPadding(dp(32), dp(96), dp(32), dp(72))
+  }
+  root.addView(TextView(context).apply {
+    this.text = "Incoming call"; textSize = 16f; setTextColor(muted)
+    gravity = android.view.Gravity.CENTER_HORIZONTAL
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Y"; textSize = 40f; setTextColor(accentInk)
+    gravity = android.view.Gravity.CENTER; background = circle(accent)
+    layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply { topMargin = dp(40) }
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Yggdras"; textSize = 34f; setTextColor(text)
+    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) }
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Scheduled check-in"; textSize = 17f; setTextColor(muted)
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+  })
+  root.addView(android.view.View(context), LinearLayout.LayoutParams(1, 0, 1f)) // pushes the buttons down
+  val row = LinearLayout(context).apply {
+    orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER
+  }
+  for ((which, label, color, icon) in listOf(
+    listOf("decline", "Decline", danger, android.R.drawable.ic_menu_close_clear_cancel),
+    listOf("answer", "Answer", success, android.R.drawable.sym_action_call),
+  )) {
+    val column = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    column.addView(android.widget.ImageButton(context).apply {
+      setImageResource(icon as Int); setColorFilter(text)
+      background = circle(color as Int)
+      contentDescription = label as String
+      layoutParams = LinearLayout.LayoutParams(dp(76), dp(76))
+      setOnClickListener { onAction(which as String) }
+    })
+    column.addView(TextView(context).apply {
+      this.text = label as String; textSize = 15f; setTextColor(text)
+      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+    })
+    row.addView(column)
+  }
+  root.addView(row)
+  return root
+}
+
 class YggdrasIncomingActivity : Activity() {
   private var id = ""
   private val handler = Handler(Looper.getMainLooper())
@@ -331,13 +434,11 @@ class YggdrasIncomingActivity : Activity() {
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
     val filter = IntentFilter(CLOSED)
     if (Build.VERSION.SDK_INT >= 33) registerReceiver(closed,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(closed,filter)
-    val layout = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=android.view.Gravity.CENTER; setPadding(48,48,48,48); setBackgroundColor(0xff0c1716.toInt()) }
-    layout.addView(TextView(this).apply { text="Yggdras is calling"; textSize=28f; setTextColor(0xfff0f7f2.toInt()) })
-    for (which in listOf("answer","decline")) layout.addView(Button(this).apply {
-      text=which.replaceFirstChar { it.uppercase() }; minHeight=64
-      setOnClickListener { stopRing(this@YggdrasIncomingActivity,this@YggdrasIncomingActivity.id);action(this@YggdrasIncomingActivity,this@YggdrasIncomingActivity.id,which).send();finish() }
+    setContentView(incomingLayout(this) { which ->
+      stopRing(this@YggdrasIncomingActivity, this@YggdrasIncomingActivity.id)
+      action(this@YggdrasIncomingActivity, this@YggdrasIncomingActivity.id, which).send()
+      finish()
     })
-    setContentView(layout)
     handler.postDelayed({ finish() },remaining.coerceAtMost(RING))
   }
   override fun onDestroy() { handler.removeCallbacksAndMessages(null);try { unregisterReceiver(closed) } catch (_: IllegalArgumentException) {};super.onDestroy() }
@@ -372,6 +473,30 @@ class YggdrasCallsModule(private val context: ReactApplicationContext) : ReactCo
   @ReactMethod fun showOverLockScreen(value: Boolean) {
     val activity = reactApplicationContext.currentActivity ?: return
     activity.runOnUiThread { YggdrasLockScreen.set(activity, value) }
+  }
+  // Quick add (2026-12-04): Android's own date and time dialogs, resolved as "YYYY-MM-DD" /
+  // "HH:mm", or null when dismissed. Plain platform dialogs: no extra native library.
+  @ReactMethod fun pickDate(year: Int, month: Int, day: Int, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    activity.runOnUiThread {
+      var done = false
+      val dialog = DatePickerDialog(activity, android.R.style.Theme_DeviceDefault_Dialog, { _, y, m, d ->
+        done = true; promise.resolve(String.format("%04d-%02d-%02d", y, m + 1, d))
+      }, year, month - 1, day)
+      dialog.setOnDismissListener { if (!done) { done = true; promise.resolve(null) } }
+      dialog.show()
+    }
+  }
+  @ReactMethod fun pickTime(hour: Int, minute: Int, promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.resolve(null)
+    activity.runOnUiThread {
+      var done = false
+      val dialog = TimePickerDialog(activity, android.R.style.Theme_DeviceDefault_Dialog, { _, h, m ->
+        done = true; promise.resolve(String.format("%02d:%02d", h, m))
+      }, hour, minute, true)
+      dialog.setOnDismissListener { if (!done) { done = true; promise.resolve(null) } }
+      dialog.show()
+    }
   }
   @ReactMethod fun openFullScreenSettings() {
     if (Build.VERSION.SDK_INT>=34) context.startActivity(Intent("android.settings.MANAGE_APP_USE_FULL_SCREEN_INTENT",Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -10,9 +10,11 @@ import { api } from "../src/api";
 jest.mock("../src/api", () => ({
   api: { plan: jest.fn(), time: jest.fn(), folders: jest.fn(async () => []) },
 }));
+// The full form, reached from quick add's "More details" (2026-12-04).
 const openNewEvent = () => {
   fireEvent.press(screen.getByLabelText("Create"));
   fireEvent.press(screen.getByLabelText("New event"));
+  fireEvent.press(screen.getByText("More details"));
 };
 jest.mock("../src/workspace", () => ({
   useWorkspace: () => ({ timezone: "Europe/Berlin" }),

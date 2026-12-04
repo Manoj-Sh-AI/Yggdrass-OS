@@ -1,6 +1,18 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AppState, Linking, Switch, Text, View } from "react-native";
+import type React from "react";
+import { Feather } from "@expo/vector-icons";
+import {
+  AppState,
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Switch,
+  Text,
+  View,
+} from "react-native";
+import { color, radius, space, text, touchMin, weight } from "./tokens";
 import {
   callApi,
   callCommand,
@@ -10,16 +22,7 @@ import {
   type CallSnapshot,
 } from "./call-api";
 import { VoiceTransport, type Access } from "./voice-transport";
-import {
-  Button,
-  ErrorText,
-  Field,
-  Page,
-  Panel,
-  Sheet,
-  colors,
-  styles,
-} from "./ui";
+import { Button, ErrorText, Field, Panel, Sheet, colors, styles } from "./ui";
 import { VoiceReviews } from "./voice-reviews";
 import { CallScreen } from "./call-screen";
 import {
@@ -35,6 +38,8 @@ type Context = {
   error: string;
   refresh: () => Promise<void>;
   start: () => Promise<void>;
+  /** A call about what was missed (Call Back). */
+  callBack: () => Promise<void>;
   state: string;
   busy: boolean;
   /** A call is ringing, connecting or in progress: nothing may restart the app. */
@@ -284,6 +289,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         error: error || pollError,
         refresh,
         start: () => join(""),
+        callBack: () => join("", { callback: true }),
         state,
         busy,
         callBusy: !!ringing || !!active || busy || state !== "idle",
@@ -477,17 +483,281 @@ export function CallProvider({ children }: { children: ReactNode }) {
   );
 }
 
+const CALL_LOOK: Record<
+  string,
+  {
+    label: string;
+    icon: React.ComponentProps<typeof Feather>["name"];
+    tone?: string;
+  }
+> = {
+  answered: { label: "Answered", icon: "phone-incoming" },
+  ended: { label: "Answered", icon: "phone-incoming" },
+  completed: { label: "Answered", icon: "phone-incoming" },
+  missed: { label: "Missed", icon: "phone-missed", tone: color.danger },
+  expired: { label: "Missed", icon: "phone-missed", tone: color.danger },
+  declined: { label: "Declined", icon: "phone-off" },
+  ringing: { label: "Ringing", icon: "phone-call" },
+  failed: { label: "Failed", icon: "alert-circle", tone: color.danger },
+};
+
+/**
+ * Calls, like a phone's Recents (Manoj, 2026-12-04: "the calls page just looks stupid"):
+ * one big Call Yggdras, "call me in …" in a tap, the recent calls with what each was about,
+ * and every setting behind the gear. Pull down to refresh.
+ */
 export function Calls() {
-  const { snapshot, error, refresh, start, busy } = useCalls();
-  const [preferences, setPreferences] = useState<CallPreferences | null>(null);
+  const { snapshot, error, refresh, start, callBack, busy } = useCalls();
+  const [settings, setSettings] = useState(false);
   const [localError, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const [snooze, setSnooze] = useState("5");
+  const [open, setOpen] = useState<string | null>(null);
+  const [pulling, setPulling] = useState(false);
+  const ready = !!snapshot?.capabilities.voice_ready;
+  const calls = [...(snapshot?.calls || [])].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at),
+  );
+  const today = new Date().toDateString();
+  const yesterday = new Date(Date.now() - 86400000).toDateString();
+  const group = (c: Call) => {
+    const d = new Date(c.created_at).toDateString();
+    return d === today
+      ? "Today"
+      : d === yesterday
+        ? "Yesterday"
+        : new Date(c.created_at).toLocaleDateString(undefined, {
+            weekday: "long",
+            day: "numeric",
+            month: "short",
+          });
+  };
+  return (
+    <ScrollView
+      testID="calls-scroll"
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl
+          refreshing={pulling}
+          tintColor={colors.accent}
+          colors={[color.accentInk]}
+          progressBackgroundColor={colors.accent}
+          onRefresh={() => {
+            setPulling(true);
+            void refresh().finally(() => setPulling(false));
+          }}
+        />
+      }
+    >
+      <View style={[styles.row, { justifyContent: "space-between" }]}>
+        <Text accessibilityRole="header" style={[styles.title, { flex: 1 }]}>
+          Calls
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Call settings"
+          onPress={() => setSettings(true)}
+          style={{
+            minWidth: touchMin,
+            minHeight: touchMin,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Feather name="settings" size={22} color={colors.text} />
+        </Pressable>
+      </View>
+      <View
+        style={{
+          alignItems: "center",
+          gap: space(3),
+          paddingVertical: space(4),
+        }}
+      >
+        <View
+          style={{
+            width: space(24),
+            height: space(24),
+            borderRadius: radius.full,
+            backgroundColor: colors.accent,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Text
+            style={[
+              text["3xl"],
+              { color: colors.ink, fontWeight: weight.semibold },
+            ]}
+          >
+            Y
+          </Text>
+        </View>
+        <Text style={[styles.subtitle, { textAlign: "center" }]}>
+          {ready
+            ? snapshot?.capabilities.simulated
+              ? "Simulation service"
+              : "Ready to talk"
+            : "Calls are off right now"}
+        </Text>
+        <Button
+          title="Call Yggdras"
+          icon="phone"
+          primary
+          disabled={busy || !ready}
+          onPress={() => void start()}
+        />
+      </View>
+      <View style={{ gap: space(2) }}>
+        <Text style={styles.label}>Call me in</Text>
+        <View style={styles.row}>
+          {[5, 15, 30, 60].map((m) => (
+            <Button
+              key={m}
+              title={m === 60 ? "1 h" : `${m} min`}
+              accessibilityLabel={`Call me in ${m} minutes`}
+              onPress={() =>
+                void callApi
+                  .schedule({ minutes: m })
+                  .then(() => {
+                    const at = new Date(Date.now() + m * 60000);
+                    setSaved(
+                      ready
+                        ? `Yggdras will call you at ${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}.`
+                        : "Saved. It rings once calls are on.",
+                    );
+                    setError("");
+                  })
+                  .catch((e) => setError(e.message))
+              }
+            />
+          ))}
+        </View>
+      </View>
+      <ErrorText message={error || localError} />
+      {saved && (
+        <Text accessibilityLiveRegion="polite" style={styles.subtitle}>
+          {saved}
+        </Text>
+      )}
+      <VoiceReviews />
+      <Text style={styles.label}>Recent</Text>
+      {!calls.length && (
+        <Text style={styles.subtitle}>
+          No calls yet. Yggdras rings 5 minutes before what you planned.
+        </Text>
+      )}
+      {calls.map((c, i) => {
+        const look = CALL_LOOK[c.state] || {
+          label: c.state,
+          icon: "phone" as const,
+        };
+        const heading = group(c);
+        const missed = look.label === "Missed";
+        return (
+          <View key={c.id} style={{ gap: space(2) }}>
+            {(i === 0 || group(calls[i - 1]) !== heading) && (
+              <Text style={[styles.subtitle, { marginTop: space(2) }]}>
+                {heading}
+              </Text>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${look.label} call, ${c.reason || "Check-in"}`}
+              accessibilityState={{ expanded: open === c.id }}
+              onPress={() => setOpen(open === c.id ? null : c.id)}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: space(3),
+                minHeight: space(16),
+                paddingHorizontal: space(3),
+                borderRadius: radius.xl,
+                borderWidth: 1,
+                borderColor: colors.glassBorder,
+                backgroundColor: colors.glass,
+              }}
+            >
+              <Feather
+                name={look.icon}
+                size={20}
+                color={look.tone || colors.muted}
+              />
+              <View
+                style={{
+                  flex: 1,
+                  paddingVertical: space(2.5),
+                  gap: space(0.5),
+                }}
+              >
+                <Text numberOfLines={1} style={styles.text}>
+                  {c.reason || "Check-in"}
+                </Text>
+                <Text
+                  style={[
+                    styles.subtitle,
+                    look.tone ? { color: look.tone } : null,
+                  ]}
+                >
+                  {look.label}
+                  {c.simulated ? " · simulation" : ""} ·{" "}
+                  {new Date(c.created_at).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    hourCycle: "h23",
+                  })}
+                </Text>
+                {open === c.id && (
+                  <Text style={[styles.subtitle, { color: colors.text }]}>
+                    {c.summary || "No summary for this call."}
+                  </Text>
+                )}
+              </View>
+              {missed && ready && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Call back"
+                  disabled={busy}
+                  onPress={() => void callBack()}
+                  style={{
+                    minWidth: touchMin,
+                    minHeight: touchMin,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Feather name="phone" size={20} color={colors.accent} />
+                </Pressable>
+              )}
+            </Pressable>
+          </View>
+        );
+      })}
+      <CallSettings
+        visible={settings}
+        onClose={() => setSettings(false)}
+        pushReady={!!snapshot?.capabilities.push_ready}
+      />
+    </ScrollView>
+  );
+}
+
+/** Everything about how and when calls ring, behind the gear. */
+function CallSettings({
+  visible,
+  onClose,
+  pushReady,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  pushReady: boolean;
+}) {
+  const [preferences, setPreferences] = useState<CallPreferences | null>(null);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
   const [ringing, setRinging] = useState<boolean | null>(null);
   useEffect(() => {
     void ringer.enabled().then(setRinging);
-  }, []);
-  useEffect(() => {
     void callApi
       .preferences()
       .then(setPreferences)
@@ -498,114 +768,83 @@ export function Calls() {
     try {
       await callApi.savePreferences(preferences);
       setPreferences(await callApi.preferences());
-      setSaved("Call preferences saved.");
+      setSaved("Call settings saved.");
       setError("");
     } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not save. Refresh before trying again.",
-      );
+      setError(e instanceof Error ? e.message : "Could not save. Try again.");
     }
   }
+  const toggle = (
+    label: string,
+    value: boolean,
+    onChange: (v: boolean) => void,
+    disabled = false,
+  ) => (
+    <View
+      key={label}
+      style={[
+        styles.row,
+        { justifyContent: "space-between", flexWrap: "nowrap" },
+      ]}
+    >
+      <Text style={[styles.text, { flex: 1 }]}>{label}</Text>
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        disabled={disabled}
+        trackColor={{ true: colors.accent, false: colors.buttonBorder }}
+        thumbColor={colors.text}
+        onValueChange={onChange}
+      />
+    </View>
+  );
   return (
-    <Page title="Calls" subtitle="One conversation, on the device you choose.">
+    <Sheet visible={visible} title="Call settings" onClose={onClose}>
       <Panel>
-        <Text style={styles.text}>
-          {snapshot?.capabilities.voice_ready
-            ? snapshot.capabilities.simulated
-              ? "Simulation service"
-              : "Voice service ready"
-            : "Live activation is off"}
-        </Text>
-        <Text style={styles.subtitle}>
-          LiveKit and Firebase must be configured before real calls or remote
-          ringing. Your local laptop must stay awake.
-        </Text>
-        <Button
-          title="Call Yggdras"
-          primary
-          disabled={busy || !snapshot?.capabilities.voice_ready}
-          onPress={() => void start()}
-        />
-        <Button title="Refresh calls" onPress={() => void refresh()} />
-      </Panel>
-      <Panel>
-        <Text style={styles.text}>This phone</Text>
+        <Text style={styles.label}>This phone</Text>
+        {toggle(
+          "Ring this phone for calls",
+          ringing === true,
+          (on) =>
+            void (on ? ringer.register() : ringer.disable())
+              .then(() => {
+                setRinging(on);
+                setSaved(
+                  on
+                    ? "This phone will ring for calls."
+                    : "This phone will not ring.",
+                );
+              })
+              .catch((e) => setError(e.message)),
+          ringing === null || (!ringing && !pushReady),
+        )}
         <SessionNotice expiresAt={session()?.expires_at} />
-        {/* One switch, as in iOS Settings, instead of separate Enable and Disable buttons. */}
-        <View
-          style={[
-            styles.row,
-            { justifyContent: "space-between", flexWrap: "nowrap" },
-          ]}
-        >
-          <Text style={[styles.text, { flex: 1 }]}>
-            Ring this phone for calls
-          </Text>
-          <Switch
-            accessibilityLabel="Ring this phone for calls"
-            value={ringing === true}
-            disabled={
-              ringing === null ||
-              (!ringing && !snapshot?.capabilities.push_ready)
-            }
-            trackColor={{ true: colors.accent, false: colors.buttonBorder }}
-            thumbColor={colors.text}
-            onValueChange={(on) =>
-              void (on ? ringer.register() : ringer.disable())
-                .then(() => {
-                  setRinging(on);
-                  setSaved(
-                    on
-                      ? "This phone will ring for calls."
-                      : "This phone will not ring.",
-                  );
-                })
-                .catch((e) => setError(e.message))
-            }
-          />
-        </View>
+        <Text style={styles.subtitle}>
+          Rings with sound only when the ring and notification volumes are up;
+          otherwise it vibrates.
+        </Text>
         <Button
-          title="Android call display settings"
+          title="Show calls over the lock screen"
+          icon="smartphone"
           onPress={() => ringer.fullScreenSettings()}
         />
       </Panel>
       {preferences && (
         <Panel>
-          <Text style={styles.text}>Scheduled check-ins</Text>
+          <Text style={styles.label}>Yggdras calls you for</Text>
           {(
             [
-              "scheduled",
-              "calendar_starts",
-              "calendar_ends",
-              "routines",
-              "tasks",
+              ["scheduled", "Scheduled calls"],
+              ["calendar_starts", "Calendar starts"],
+              ["calendar_ends", "Calendar ends"],
+              ["routines", "Routine times"],
+              ["tasks", "Task deadlines"],
             ] as const
-          ).map((key) => (
-            <View key={key} style={styles.row}>
-              <Text style={styles.text}>
-                {
-                  {
-                    scheduled: "Scheduled calls",
-                    calendar_starts: "Calendar starts",
-                    calendar_ends: "Calendar ends",
-                    routines: "Routine times",
-                    tasks: "Task deadlines",
-                  }[key]
-                }
-              </Text>
-              <Switch
-                accessibilityLabel={key}
-                trackColor={{ true: colors.accent, false: colors.buttonBorder }}
-                thumbColor={colors.text}
-                value={preferences[key]}
-                onValueChange={(v) =>
-                  setPreferences((p) => p && { ...p, [key]: v })
-                }
-              />
-            </View>
-          ))}
+          ).map(([key, label]) =>
+            toggle(label, preferences[key], (v) =>
+              setPreferences((p) => p && { ...p, [key]: v }),
+            ),
+          )}
           <Field
             label="Call timezone"
             value={preferences.timezone}
@@ -613,76 +852,20 @@ export function Calls() {
               setPreferences((p) => p && { ...p, timezone: v })
             }
           />
-          <Button title="Save call preferences" onPress={() => void save()} />
           <Button
-            title="Reload call preferences"
-            onPress={() =>
-              void callApi
-                .preferences()
-                .then(setPreferences)
-                .catch((e) => setError(e.message))
-            }
-          />
-          <Field
-            label="Call me in minutes"
-            value={snooze}
-            onChangeText={setSnooze}
-            keyboardType="number-pad"
-          />
-          <Button
-            title="Schedule check-in"
-            onPress={() =>
-              void callApi
-                .schedule({ minutes: Number(snooze) })
-                .then(() =>
-                  setSaved(
-                    "Check-in saved. Delivery waits for live activation.",
-                  ),
-                )
-                .catch((e) => setError(e.message))
-            }
+            title="Save call settings"
+            primary
+            onPress={() => void save()}
           />
         </Panel>
       )}
-      <ErrorText message={error || localError} />
+      <ErrorText message={error} />
       {saved && (
         <Text accessibilityLiveRegion="polite" style={styles.subtitle}>
           {saved}
         </Text>
       )}
-      {snapshot?.calls
-        .filter((c) => c.state === "answered")
-        .map((c) => (
-          <Button
-            key={c.id}
-            title="End active call"
-            onPress={() =>
-              void callCommand(`/${c.id}/end`)
-                .then(refresh)
-                .catch((e) => setError(e.message))
-            }
-          />
-        ))}
-      <VoiceReviews />
-      <Panel>
-        <Text style={styles.text}>Recent calls</Text>
-        {!snapshot?.calls.length && (
-          <Text style={styles.subtitle}>No calls yet.</Text>
-        )}
-        {snapshot?.calls.map((c) => (
-          <View key={c.id}>
-            <Text style={styles.text}>
-              {c.state}
-              {c.simulated ? " · simulation" : ""}
-            </Text>
-            <Text style={styles.subtitle}>
-              {new Date(c.created_at).toLocaleString()}
-            </Text>
-            {!!c.summary && <Text style={styles.subtitle}>{c.summary}</Text>}
-          </View>
-        ))}
-      </Panel>
-    </Page>
+    </Sheet>
   );
 }
 

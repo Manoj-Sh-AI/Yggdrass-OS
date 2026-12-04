@@ -28,6 +28,7 @@ import {
   wallClock,
   formatDate,
 } from "./dates";
+import { QuickAdd, type Draft } from "./quick-add";
 import { TaskDetails, TaskEditor } from "./tasks";
 import type { Snapshot, Task, TimedItem } from "./types";
 import { Button, ErrorText, Loading, Panel, Sheet, colors, styles } from "./ui";
@@ -381,7 +382,7 @@ function Timeline({
   onOpen: (e: Entry) => void;
   onToggle: (t: Task) => void;
   onPickDay: (day: string) => void;
-  onCreateAt: (day: string) => void;
+  onCreateAt: (day: string, hour: number) => void;
 }) {
   const looks = useContext(Looks);
   const scroller = useRef<ScrollView>(null);
@@ -494,7 +495,7 @@ function Timeline({
                   key={h}
                   accessibilityRole="button"
                   accessibilityLabel={`New event ${day} ${String(h).padStart(2, "0")}:00`}
-                  onPress={() => onCreateAt(day)}
+                  onPress={() => onCreateAt(day, h)}
                   style={{
                     height: HOUR,
                     borderTopWidth: 1,
@@ -670,6 +671,13 @@ export function Calendar({ active }: { active: boolean }) {
   const [editor, setEditor] = useState<Selection | null | undefined>(undefined);
   const [editorDay, setEditorDay] = useState(today);
   const [newTask, setNewTask] = useState<string | null>(null);
+  // Quick add (2026-12-04): Task / Event in one sheet; "More details" opens the full form.
+  const [quick, setQuick] = useState<{
+    kind: "task" | "event";
+    day: string;
+    time?: string;
+  } | null>(null);
+  const [draft, setDraft] = useState<Draft | undefined>(undefined);
   const [task, setTask] = useState<Task | null>(null);
   const [error, setError] = useState("");
   const shown = visibleDays(view, selected);
@@ -871,10 +879,13 @@ export function Calendar({ active }: { active: boolean }) {
                 setSelected(day);
                 setView("day");
               }}
-              onCreateAt={(day) => {
-                setEditorDay(day);
-                setEditor(null);
-              }}
+              onCreateAt={(day, hour) =>
+                setQuick({
+                  kind: "event",
+                  day,
+                  time: `${String(hour).padStart(2, "0")}:00`,
+                })
+              }
             />
           )}
           {view === "month" && (
@@ -904,14 +915,8 @@ export function Calendar({ active }: { active: boolean }) {
           >
             {(
               [
-                ["Task", () => setNewTask(selected)],
-                [
-                  "Event",
-                  () => {
-                    setEditorDay(selected);
-                    setEditor(null);
-                  },
-                ],
+                ["Task", () => setQuick({ kind: "task", day: selected })],
+                ["Event", () => setQuick({ kind: "event", day: selected })],
               ] as const
             ).map(([label, act]) => (
               <Pressable
@@ -1018,11 +1023,33 @@ export function Calendar({ active }: { active: boolean }) {
           </Panel>
           <Text style={styles.subtitle}>Times in {timezone}</Text>
         </Sheet>
+        {quick && (
+          <QuickAdd
+            kind={quick.kind}
+            day={quick.day}
+            time={quick.time}
+            onClose={() => setQuick(null)}
+            onSaved={changed}
+            onMore={(d) => {
+              setQuick(null);
+              setDraft(d);
+              if (d.kind === "task") setNewTask(d.day || quick.day);
+              else {
+                setEditorDay(d.day || quick.day);
+                setEditor(null);
+              }
+            }}
+          />
+        )}
         {editor !== undefined && (
           <EventEditor
             day={editorDay}
             selection={editor}
-            onClose={() => setEditor(undefined)}
+            draft={editor === null ? draft : undefined}
+            onClose={() => {
+              setEditor(undefined);
+              setDraft(undefined);
+            }}
             onSaved={changed}
           />
         )}
@@ -1030,7 +1057,11 @@ export function Calendar({ active }: { active: boolean }) {
           <TaskEditor
             task={null}
             initialDue={newTask}
-            onClose={() => setNewTask(null)}
+            draft={draft}
+            onClose={() => {
+              setNewTask(null);
+              setDraft(undefined);
+            }}
             onSaved={changed}
           />
         )}

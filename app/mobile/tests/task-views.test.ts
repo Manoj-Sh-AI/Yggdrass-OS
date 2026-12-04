@@ -146,8 +146,12 @@ it("Upcoming has a section per day for a week, then weeks; Inbox holds undated; 
   expect(
     inbox(s)[0].items.map((i) => (i.kind === "task" ? i.task.id : "")),
   ).toEqual(["undated"]);
+  // Done also lists ended events now (2026-12-04); this checks the finished task.
   expect(
-    done(s)[0].items.map((i) => (i.kind === "task" ? i.task.id : "")),
+    done(s)
+      .flatMap((x) => x.items)
+      .filter((i) => i.kind === "task")
+      .map((i) => (i.kind === "task" ? i.task.id : "")),
   ).toEqual(["finished"]);
 });
 
@@ -189,5 +193,66 @@ it("Now/Next says what is on and how long is left, or what is next and when", ()
     "25 min",
     "2 h 30 min",
     "2 h",
+  ]);
+});
+
+// Manoj, 2026-12-04: Done shows what was finished most recently first, tasks and ended
+// events together, under the day they finished.
+test("Done lists the latest finished first, tasks and events, by day", () => {
+  const { done } = require("../src/task-views");
+  const now = Date.parse("2026-12-04T18:00:00Z");
+  const task = (id: string, at: string) => ({
+    id,
+    title: id,
+    objective: "",
+    state: "completed",
+    progress: 100,
+    actual_seconds: 0,
+    estimated_minutes: 30,
+    version: 1,
+    description: "",
+    due_date: null,
+    done: true,
+    completed_at: at,
+  });
+  const snapshot = {
+    tasks: [
+      task("old", "2026-12-03T09:00:00Z"),
+      task("new", "2026-12-04T16:00:00Z"),
+      { ...task("open", "2026-12-04T17:00:00Z"), done: false },
+    ],
+    events: [
+      {
+        id: "ev",
+        title: "ev",
+        description: "",
+        starts_at: "2026-12-04T15:00:00Z",
+        ends_at: "2026-12-04T16:30:00Z",
+        timezone: "Europe/Berlin",
+        version: 1,
+      },
+      {
+        id: "later",
+        title: "later",
+        description: "",
+        starts_at: "2026-12-04T19:00:00Z",
+        ends_at: "2026-12-04T20:00:00Z",
+        timezone: "Europe/Berlin",
+        version: 1,
+      },
+    ],
+    sessions: [],
+  };
+  const sections = done(snapshot, "2026-12-04", "Europe/Berlin", now);
+  expect(sections.map((s: { title: string }) => s.title)).toEqual([
+    "Today",
+    "Yesterday",
+  ]);
+  expect(sections[0].items.map((i: { key: string }) => i.key)).toEqual([
+    "e:ev",
+    "t:new",
+  ]);
+  expect(sections[1].items.map((i: { key: string }) => i.key)).toEqual([
+    "t:old",
   ]);
 });

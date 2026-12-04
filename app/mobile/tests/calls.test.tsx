@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -74,7 +75,7 @@ test("missing configuration disables real calls and asks for no microphone acces
       <Calls />
     </CallProvider>,
   );
-  await screen.findByText("Live activation is off");
+  await screen.findByText("Calls are off right now");
   expect(screen.getByRole("button", { name: "Call Yggdras" })).toBeDisabled();
   fireEvent.press(screen.getByText("Call Yggdras"));
   expect(callCommand).not.toHaveBeenCalled();
@@ -121,7 +122,7 @@ test("an expired notification action cannot answer a call", async () => {
       <Calls />
     </CallProvider>,
   );
-  await screen.findByText("Live activation is off");
+  await screen.findByText("Calls are off right now");
   expect(callCommand).not.toHaveBeenCalled();
   expect(screen.queryByText("Answer")).toBeNull();
 });
@@ -153,11 +154,12 @@ test("preference failures preserve the entered timezone and show the error", asy
       <Calls />
     </CallProvider>,
   );
+  fireEvent.press(await screen.findByLabelText("Call settings")); // settings live behind the gear
   expect(screen.queryByLabelText("Quiet hours end (HH:mm)")).toBeNull(); // no quiet hours
   expect(await screen.findByText("Task deadlines")).toBeTruthy(); // the Tasks switch
   const input = await screen.findByLabelText("Call timezone");
   fireEvent.changeText(input, "Europe/London");
-  fireEvent.press(screen.getByText("Save call preferences"));
+  fireEvent.press(screen.getByText("Save call settings"));
   await screen.findByText("Call preferences changed. Refresh before saving.");
   expect(input.props.value).toBe("Europe/London");
 });
@@ -183,7 +185,10 @@ test("a ringing call plays the chime and stops it once answered on another devic
     calls: [{ ...ringingCall, state: "answered", answered_by: "web-desk" }],
     capabilities: cap,
   });
-  fireEvent.press(screen.getByText("Refresh calls"));
+  await act(async () => {
+    // pull to refresh
+    screen.getByTestId("calls-scroll").props.refreshControl.props.onRefresh();
+  });
   await waitFor(() => expect(ringer.stop).toHaveBeenCalledWith(id));
   view.unmount();
 });
@@ -220,4 +225,41 @@ test("the phone says until when it will ring, and when its sign-in has expired",
   expect(view.getByText(/has expired, so it will not ring/)).toBeTruthy();
   view.rerender(<SessionNotice />);
   expect(view.toJSON()).toBeNull();
+});
+
+
+// Manoj, 2026-12-04: the calls page reads like a phone's Recents, without setup jargon.
+test("recent calls show what they were about, and a missed call offers Call back", async () => {
+  (callApi.snapshot as jest.Mock).mockResolvedValue({
+    calls: [
+      {
+        id: "44444444-4444-4444-8444-444444444444",
+        state: "missed",
+        version: 1,
+        simulated: false,
+        created_at: new Date().toISOString(),
+        expires_at: new Date().toISOString(),
+        summary: "",
+        reason: "Invented swim · starts 09:30",
+      },
+    ],
+    capabilities: { ...cap, voice_ready: true },
+  });
+  (callCommand as jest.Mock).mockResolvedValue({
+    id: "55555555-5555-4555-8555-555555555555",
+    state: "answered",
+    simulated: true,
+  });
+  render(
+    <CallProvider>
+      <Calls />
+    </CallProvider>,
+  );
+  expect(await screen.findByText("Invented swim · starts 09:30")).toBeTruthy();
+  expect(screen.getByText("Today")).toBeTruthy();
+  expect(screen.queryByText(/LiveKit|Firebase|laptop/)).toBeNull();
+  fireEvent.press(screen.getByLabelText("Call back"));
+  await waitFor(() =>
+    expect(callCommand).toHaveBeenCalledWith("", { callback: true }),
+  );
 });

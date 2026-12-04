@@ -9,6 +9,8 @@ export type Task = {
   timezone: string;
   state: "todo" | "in_progress" | "paused" | "completed" | "skipped";
   progress: number;
+  /** When it was finished (Done sorts by this, newest first; 2026-12-04). */
+  completed_at?: string | null;
   version: number;
   done: boolean;
   estimated_minutes: number;

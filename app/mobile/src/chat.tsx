@@ -1,11 +1,13 @@
 import { Feather } from "@expo/vector-icons";
 import { useEffect, useRef, useState } from "react";
-import { radius, text, touchMin, weight } from "./tokens";
+import type React from "react";
+import { color, radius, text, touchMin, weight } from "./tokens";
 import { ReviewCards } from "./review-cards";
 import {
   Alert,
   AppState,
   FlatList,
+  Modal,
   Pressable,
   Share,
   Text,
@@ -36,8 +38,16 @@ import type {
   Message,
 } from "./types";
 
-export function Chat({ active }: { active: boolean }) {
+export function Chat({
+  active,
+  onNavigate,
+}: {
+  active: boolean;
+  /** Opens another part of the app from the drawer (notes, connectors, skills). */
+  onNavigate?: (tab: "notes" | "connectors" | "skills") => void;
+}) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [drawer, setDrawer] = useState(false);
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -170,33 +180,46 @@ export function Chat({ active }: { active: boolean }) {
       (a) => a.id === conversation?.agent_id && a.available,
     ) &&
     catalog?.models.some((m) => m.id === conversation?.model_id && m.available);
-  async function create() {
+  /** A new chat is created by its first message (or file), titled by its first words. */
+  async function ensureConversation(first = "") {
+    if (conversation) return conversation;
+    const words = first.trim().replace(/\s+/g, " ");
     const value = await api.chat<{ conversation: Conversation }>(
       "conversation.create",
-      { title: "New conversation" },
+      {
+        title: words
+          ? words.length > 60
+            ? `${words.slice(0, 57)}…`
+            : words
+          : "New conversation",
+      },
     );
-    await list();
-    await open(value.conversation.id);
+    selected.current = value.conversation.id;
+    return value.conversation;
   }
   async function send() {
-    if (!conversation || (!draft.trim() && !files.length)) return;
+    if (!draft.trim() && !files.length) return;
+    const target = await ensureConversation(draft);
+    const ready =
+      catalog?.agents.some((a) => a.id === target.agent_id && a.available) &&
+      catalog?.models.some((m) => m.id === target.model_id && m.available);
     await api.chat(
       "message.send",
       {
         content: draft,
         attachment_ids: files.map((f) => f.id),
-        deliver: !!available,
+        deliver: !!ready,
       },
-      conversation.id,
+      target.id,
     );
     setDraft("");
-    drafts.current.delete(conversation.id);
+    drafts.current.delete(target.id);
     setFiles([]);
-    await reload();
+    if (conversation) await reload();
+    else await open(target.id);
     await list();
   }
   async function attach() {
-    if (!conversation) return;
     const result = await DocumentPicker.getDocumentAsync({
       copyToCacheDirectory: true,
       multiple: false,
@@ -206,12 +229,9 @@ export function Chat({ active }: { active: boolean }) {
     if (asset.size && asset.size > 10 * 1024 * 1024)
       throw new Error("Choose a file smaller than 10 MB.");
     const bytes = await new File(asset.uri).arrayBuffer();
-    const uploaded = await api.upload(
-      conversation.id,
-      asset,
-      bytes,
-      randomUUID(),
-    );
+    const target = await ensureConversation(draft);
+    if (!conversation) await open(target.id);
+    const uploaded = await api.upload(target.id, asset, bytes, randomUUID());
     setFiles((all) => [...all, uploaded]);
   }
   async function older() {
@@ -238,135 +258,41 @@ export function Chat({ active }: { active: boolean }) {
   return (
     <View style={styles.screen}>
       <View
-        style={[
-          styles.content,
-          conversation ? { paddingTop: 8, paddingBottom: 4, gap: 8 } : null,
-        ]}
+        style={[styles.content, { paddingTop: 8, paddingBottom: 4, gap: 8 }]}
       >
-        {conversation ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="All chats"
-              onPress={back}
-              style={{
-                minWidth: touchMin,
-                minHeight: touchMin,
-                justifyContent: "center",
-              }}
-            >
-              <Feather name="chevron-left" size={26} color={colors.text} />
-            </Pressable>
-            <Text
-              accessibilityRole="header"
-              numberOfLines={1}
-              style={[styles.text, { flex: 1, fontWeight: weight.semibold }]}
-            >
-              {conversation.title || "Chat"}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Conversation actions"
+        {/* Like Claude's app (Manoj, 2026-12-04): chat opens on a new chat; past chats,
+            memory, connectors and skills live in the drawer on the left. */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <IconButton
+            icon="menu"
+            label="Chats and tools"
+            onPress={() => setDrawer(true)}
+          />
+          <Text
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={[styles.text, { flex: 1, fontWeight: weight.semibold }]}
+          >
+            {conversation ? conversation.title || "Chat" : "New chat"}
+          </Text>
+          {conversation && (
+            <IconButton
+              icon="more-horizontal"
+              label="Conversation actions"
               onPress={() => setActions(true)}
-              style={{
-                minWidth: touchMin,
-                minHeight: touchMin,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <Feather name="more-horizontal" size={22} color={colors.text} />
-            </Pressable>
-          </View>
-        ) : (
-          <View style={[styles.row, { justifyContent: "space-between" }]}>
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { flex: 1 }]}
-            >
-              Chat
-            </Text>
-            <Button
-              title="New chat"
-              icon="plus"
-              onPress={() => void perform(create)}
             />
-          </View>
-        )}
-        {!conversation && (
-          <>
-            <TextInput
-              accessibilityLabel="Search conversations"
-              placeholder="Search conversations"
-              placeholderTextColor={colors.faint}
-              value={query}
-              onChangeText={setQuery}
-              style={styles.input}
-            />
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setArchived((value) => !value)}
-              style={{
-                alignSelf: "flex-start",
-                minHeight: touchMin,
-                justifyContent: "center",
-              }}
-            >
-              <Text style={[styles.subtitle, { color: colors.accent }]}>
-                {archived ? "Show active chats" : "Show archived chats"}
-              </Text>
-            </Pressable>
-          </>
-        )}
+          )}
+          <IconButton
+            icon="edit"
+            label="New chat"
+            onPress={back}
+            disabled={!conversation}
+          />
+        </View>
         <ErrorText message={error} />
         {loading && <Loading />}
       </View>
-      {!conversation ? (
-        <FlatList
-          data={conversations}
-          keyExtractor={(c) => c.id}
-          contentContainerStyle={{ padding: 16, paddingTop: 4, gap: 12 }}
-          ListEmptyComponent={
-            <Text style={styles.subtitle}>
-              Start a conversation. It will be saved in your application.
-            </Text>
-          }
-          renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${item.title}`}
-              onPress={() => void open(item.id)}
-              style={({ pressed }) => ({
-                paddingVertical: 12,
-                paddingHorizontal: 16,
-                borderRadius: radius.xl,
-                borderWidth: 1,
-                borderColor: colors.glassBorder,
-                backgroundColor: colors.glass,
-                opacity: pressed ? 0.7 : 1,
-              })}
-            >
-              <Text
-                numberOfLines={1}
-                style={[styles.text, { fontWeight: weight.medium }]}
-              >
-                {item.title}
-              </Text>
-              <Text style={[styles.subtitle, { fontSize: text.xs.fontSize }]}>
-                {item.agent_id === "lia" ? "Lia" : "Yggdras"}
-              </Text>
-            </Pressable>
-          )}
-          ListFooterComponent={
-            cursor ? (
-              <Button
-                title="Load more chats"
-                onPress={() => void perform(() => list(true))}
-              />
-            ) : null
-          }
-        />
-      ) : (
+      {conversation ? (
         <>
           <FlatList
             // Inverted: a chat opens at its newest message, like a messenger.
@@ -502,116 +428,154 @@ export function Chat({ active }: { active: boolean }) {
           />
           {/* Proposed changes and notes wait here for Manoj's button (2026-11-29). */}
           <ReviewCards conversationId={conversation.id} />
-          <View
+        </>
+      ) : (
+        <View
+          style={{ flex: 1, justifyContent: "center", padding: 24, gap: 8 }}
+        >
+          <Text style={[styles.title, { textAlign: "center" }]}>
+            What's on your mind?
+          </Text>
+          <Text style={[styles.subtitle, { textAlign: "center" }]}>
+            Ask about your notes, plan your day, or think something through.
+          </Text>
+        </View>
+      )}
+      <View
+        style={{
+          margin: 8,
+          marginTop: 4,
+          padding: 8,
+          gap: 8,
+          borderRadius: radius.xl,
+          borderColor: colors.glassBorder,
+          borderWidth: 1,
+          backgroundColor: colors.glass,
+        }}
+      >
+        {conversation && !available && (
+          <Text style={styles.subtitle}>
+            Messages are saved. They will only be processed if you resend after
+            connecting an agent.
+          </Text>
+        )}
+        {files.map((file) => (
+          <View key={file.id} style={styles.row}>
+            <Text style={[styles.subtitle, { flex: 1 }]}>{file.name}</Text>
+            <Button
+              title="Remove attachment"
+              onPress={() =>
+                void perform(async () => {
+                  await api.chat("attachment.remove", {}, file.id);
+                  setFiles((all) => all.filter((f) => f.id !== file.id));
+                })
+              }
+            />
+          </View>
+        ))}
+        <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Attach file or image"
+            disabled={busy || files.length >= 5 || !!conversation?.archived}
+            onPress={() => void perform(attach)}
             style={{
-              margin: 8,
-              marginTop: 4,
-              padding: 8,
-              gap: 8,
+              width: 44,
+              height: 44,
               borderRadius: radius.xl,
-              borderColor: colors.glassBorder,
               borderWidth: 1,
-              backgroundColor: colors.glass,
+              borderColor: colors.buttonBorder,
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            {!available && (
-              <Text style={styles.subtitle}>
-                Messages are saved. They will only be processed if you resend
-                after connecting an agent.
-              </Text>
-            )}
-            {files.map((file) => (
-              <View key={file.id} style={styles.row}>
-                <Text style={[styles.subtitle, { flex: 1 }]}>{file.name}</Text>
-                <Button
-                  title="Remove attachment"
-                  onPress={() =>
-                    void perform(async () => {
-                      await api.chat("attachment.remove", {}, file.id);
-                      setFiles((all) => all.filter((f) => f.id !== file.id));
-                    })
-                  }
-                />
-              </View>
-            ))}
-            <View
-              style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Attach file or image"
-                disabled={busy || files.length >= 5 || conversation.archived}
-                onPress={() => void perform(attach)}
-                style={{
-                  width: 44,
-                  height: 44,
-                  borderRadius: radius.xl,
-                  borderWidth: 1,
-                  borderColor: colors.buttonBorder,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Feather name="plus" size={22} color={colors.text} />
-              </Pressable>
-              <TextInput
-                accessibilityLabel="Message"
-                placeholder="Message"
-                placeholderTextColor={colors.faint}
-                value={draft}
-                onChangeText={setDraft}
-                multiline
-                maxLength={50000}
-                style={[styles.input, { flex: 1, maxHeight: 120 }]}
-              />
-              {/* Round send button, as in Messages: an arrow, accent when ready. */}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={available ? "Send" : "Save message"}
-                accessibilityState={{
-                  disabled:
-                    busy ||
-                    conversation.archived ||
-                    (!draft.trim() && !files.length),
-                  busy,
-                }}
-                disabled={
-                  busy ||
-                  conversation.archived ||
-                  (!draft.trim() && !files.length)
-                }
-                onPress={() => void perform(send)}
-                style={({ pressed }) => {
-                  const ready =
-                    !busy &&
-                    !conversation.archived &&
-                    (!!draft.trim() || files.length > 0);
-                  return {
-                    width: touchMin,
-                    height: touchMin,
-                    borderRadius: radius.full,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: ready ? colors.accent : colors.buttonFill,
-                    borderWidth: 1,
-                    borderColor: ready ? colors.accent : colors.buttonBorder,
-                    opacity: pressed ? 0.8 : 1,
-                  };
-                }}
-              >
-                <Feather
-                  name={busy ? "loader" : available ? "arrow-up" : "save"}
-                  size={22}
-                  color={
-                    !busy && (draft.trim() || files.length)
-                      ? colors.ink
-                      : colors.muted
-                  }
-                />
-              </Pressable>
-            </View>
-          </View>
-        </>
+            <Feather name="plus" size={22} color={colors.text} />
+          </Pressable>
+          <TextInput
+            accessibilityLabel="Message"
+            placeholder={conversation ? "Message" : "Ask Yggdras anything"}
+            placeholderTextColor={colors.faint}
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            maxLength={50000}
+            style={[styles.input, { flex: 1, maxHeight: 120 }]}
+          />
+          {/* Round send button, as in Messages: an arrow, accent when ready. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              available || !conversation ? "Send" : "Save message"
+            }
+            accessibilityState={{
+              disabled:
+                busy ||
+                !!conversation?.archived ||
+                (!draft.trim() && !files.length),
+              busy,
+            }}
+            disabled={
+              busy ||
+              !!conversation?.archived ||
+              (!draft.trim() && !files.length)
+            }
+            onPress={() => void perform(send)}
+            style={({ pressed }) => {
+              const ready =
+                !busy &&
+                !!!conversation?.archived &&
+                (!!draft.trim() || files.length > 0);
+              return {
+                width: touchMin,
+                height: touchMin,
+                borderRadius: radius.full,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: ready ? colors.accent : colors.buttonFill,
+                borderWidth: 1,
+                borderColor: ready ? colors.accent : colors.buttonBorder,
+                opacity: pressed ? 0.8 : 1,
+              };
+            }}
+          >
+            <Feather
+              name={
+                busy
+                  ? "loader"
+                  : available || !conversation
+                    ? "arrow-up"
+                    : "save"
+              }
+              size={22}
+              color={
+                !busy && (draft.trim() || files.length)
+                  ? colors.ink
+                  : colors.muted
+              }
+            />
+          </Pressable>
+        </View>
+      </View>
+      {drawer && (
+        <ChatDrawer
+          conversations={conversations}
+          current={conversation?.id}
+          query={query}
+          setQuery={setQuery}
+          archived={archived}
+          setArchived={setArchived}
+          more={cursor ? () => void perform(() => list(true)) : undefined}
+          onOpen={(id) => {
+            setDrawer(false);
+            void open(id);
+          }}
+          onNew={() => {
+            setDrawer(false);
+            back();
+          }}
+          onNavigate={onNavigate}
+          onClose={() => setDrawer(false)}
+        />
       )}
       {menuFor && (
         <Sheet visible title="Message" onClose={() => setMenuFor(null)}>
@@ -838,6 +802,172 @@ export function Chat({ active }: { active: boolean }) {
 }
 
 /** A small action inside a chat bubble, readable on the light (own) bubble too. */
+function IconButton({
+  icon,
+  label,
+  onPress,
+  disabled = false,
+}: {
+  icon: React.ComponentProps<typeof Feather>["name"];
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        minWidth: touchMin,
+        minHeight: touchMin,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: disabled ? 0.4 : 1,
+      }}
+    >
+      <Feather name={icon} size={22} color={colors.text} />
+    </Pressable>
+  );
+}
+
+/** The left drawer (2026-12-04): new chat, search, recent chats, and Yggdras's tools. */
+function ChatDrawer({
+  conversations,
+  current,
+  query,
+  setQuery,
+  archived,
+  setArchived,
+  more,
+  onOpen,
+  onNew,
+  onNavigate,
+  onClose,
+}: {
+  conversations: Conversation[];
+  current?: string;
+  query: string;
+  setQuery: (q: string) => void;
+  archived: boolean;
+  setArchived: (a: boolean) => void;
+  more?: () => void;
+  onOpen: (id: string) => void;
+  onNew: () => void;
+  onNavigate?: (tab: "notes" | "connectors" | "skills") => void;
+  onClose: () => void;
+}) {
+  const row = {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 12,
+    minHeight: touchMin,
+    paddingHorizontal: 12,
+    borderRadius: radius.lg,
+  };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, flexDirection: "row" }}>
+        <View
+          style={{
+            width: "84%",
+            backgroundColor: colors.glassStrong,
+            borderRightWidth: 1,
+            borderColor: colors.glassBorder,
+            paddingTop: 48,
+            paddingHorizontal: 12,
+            gap: 8,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            onPress={onNew}
+            style={[row, { backgroundColor: colors.buttonFill }]}
+          >
+            <Feather name="edit" size={20} color={colors.text} />
+            <Text style={styles.text}>New chat</Text>
+          </Pressable>
+          <TextInput
+            accessibilityLabel="Search conversations"
+            placeholder="Search chats"
+            placeholderTextColor={colors.faint}
+            value={query}
+            onChangeText={setQuery}
+            style={styles.input}
+          />
+          {(
+            [
+              ["notes", "book-open", "Memory", "Your notes"],
+              ["connectors", "link", "Connectors", ""],
+              ["skills", "zap", "Skills", ""],
+            ] as const
+          ).map(([tab, icon, label]) => (
+            <Pressable
+              key={tab}
+              accessibilityRole="button"
+              onPress={() => {
+                onClose();
+                onNavigate?.(tab);
+              }}
+              style={row}
+            >
+              <Feather name={icon} size={20} color={colors.muted} />
+              <Text style={styles.text}>{label}</Text>
+            </Pressable>
+          ))}
+          <Text style={[styles.label, { marginTop: 8, marginBottom: 0 }]}>
+            {archived ? "Archived" : "Recent"}
+          </Text>
+          <FlatList
+            data={conversations}
+            keyExtractor={(c) => c.id}
+            ListEmptyComponent={
+              <Text style={styles.subtitle}>No chats yet.</Text>
+            }
+            renderItem={({ item }) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${item.title}`}
+                onPress={() => onOpen(item.id)}
+                style={[
+                  row,
+                  item.id === current && { backgroundColor: colors.buttonFill },
+                ]}
+              >
+                <Text numberOfLines={1} style={[styles.text, { flex: 1 }]}>
+                  {item.title}
+                </Text>
+              </Pressable>
+            )}
+            ListFooterComponent={
+              <View style={{ gap: 4, paddingBottom: 24 }}>
+                {more && <Button title="Load more chats" onPress={more} />}
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setArchived(!archived)}
+                  style={row}
+                >
+                  <Text style={[styles.subtitle, { color: colors.accent }]}>
+                    {archived ? "Show active chats" : "Show archived chats"}
+                  </Text>
+                </Pressable>
+              </View>
+            }
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close chats"
+          onPress={onClose}
+          style={{ flex: 1, backgroundColor: color.scrim }}
+        />
+      </View>
+    </Modal>
+  );
+}
+
 function BubbleAction({
   title,
   onPress,

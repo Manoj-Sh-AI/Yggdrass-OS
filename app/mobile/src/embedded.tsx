@@ -17,19 +17,24 @@ export function Embedded({
   const [loading, setLoading] = useState(true);
   const ref = useRef<WebView>(null);
   const loaded = useRef(false);
+  // Load once, keep it (Manoj, 2026-12-04): the page is loaded at start-up and kept; it only
+  // refreshes when the app comes back after a while (not on every tab switch).
+  const refreshed = useRef(Date.now());
   useEffect(() => {
-    const refresh = () => {
-      if (active && loaded.current)
+    const listener = AppState.addEventListener("change", (state) => {
+      if (
+        state === "active" &&
+        loaded.current &&
+        Date.now() - refreshed.current > 5 * 60000
+      ) {
+        refreshed.current = Date.now();
         ref.current?.injectJavaScript(
           "window.dispatchEvent(new Event('yggdras:foreground'));true;",
         );
-    };
-    refresh();
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") refresh();
+      }
     });
     return () => listener.remove();
-  }, [active]);
+  }, []);
   const source = useMemo(
     () => ({
       uri: `${current.origin}/api/mobile-session?view=${view}`,

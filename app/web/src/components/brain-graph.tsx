@@ -18,6 +18,11 @@ export function BrainGraphPage() {
   const [dimension, setDimension] = useState("3d");
   const [generation, setGeneration] = useState(0);
   const [layer, setLayer] = useState<"brain" | "work">("brain");
+  // Phone app (Manoj, 2026-12-04): the graph fills the screen from the header to the tab
+  // bar, in 2D (readable labels, light on a phone); details sit in a sheet at the bottom.
+  useEffect(() => {
+    if (document.querySelector(".native-workspace")) setDimension("2d");
+  }, []);
   const load = useCallback(async () => {
     setReady(false);
     setError("");
@@ -80,12 +85,10 @@ export function BrainGraphPage() {
       last = Date.now();
       setGeneration((value) => value + 1);
     };
+    // Load once, keep it (2026-12-04): reload only when the phone app asks after time away,
+    // not on every visibility change.
     window.addEventListener("yggdras:foreground", refresh);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      window.removeEventListener("yggdras:foreground", refresh);
-      document.removeEventListener("visibilitychange", refresh);
-    };
+    return () => window.removeEventListener("yggdras:foreground", refresh);
   }, []);
   useEffect(() => {
     if (ready)
@@ -110,7 +113,10 @@ export function BrainGraphPage() {
     setPaused(!paused);
   };
   return (
-    <section className="brain-graph-page" aria-labelledby="graph-title">
+    <section
+      className={`brain-graph-page layer-${layer}`}
+      aria-labelledby="graph-title"
+    >
       <div className="brain-graph-heading">
         <div>
           <h1 id="graph-title">Graph</h1>
@@ -128,12 +134,13 @@ export function BrainGraphPage() {
             aria-pressed={layer === "work"}
             onClick={() => setLayer("work")}
           >
-            Work connections
+            <span className="brain-graph-long">Work connections</span>
+            <span className="brain-graph-short">Work</span>
           </button>
           {layer === "brain" && (
             <>
               <button
-                className="button"
+                className="button brain-graph-rotate"
                 aria-pressed={paused}
                 disabled={!ready || dimension !== "3d"}
                 onClick={toggleRotation}
@@ -141,9 +148,13 @@ export function BrainGraphPage() {
                 <Icon name={paused ? "Orbit" : "SquareCheck"} size={15} />
                 {paused ? "Resume rotation" : "Pause rotation"}
               </button>
-              <button className="button" onClick={retry}>
+              <button
+                className="button"
+                onClick={retry}
+                aria-label="Reload graph"
+              >
                 <Icon name="RefreshCw" size={15} />
-                Reload
+                <span className="brain-graph-long">Reload</span>
               </button>
             </>
           )}

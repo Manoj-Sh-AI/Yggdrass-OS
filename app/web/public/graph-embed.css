@@ -116,18 +116,70 @@ input[type="checkbox"] {
   left: 20px;
   bottom: 20px;
 }
+/* Phone (Manoj, 2026-12-04): the map fills the frame; search and details live in a sheet
+   that peeks at the bottom and opens on a tap, a search or a selected note. */
+#side-handle {
+  display: none;
+}
 @media (max-width: 800px) {
   #graph,
   #graph3d,
   #labels3d {
-    inset: 0 0 49% 0;
+    inset: 0;
   }
   #side {
-    top: 51%;
+    top: auto;
     bottom: 0;
     height: auto;
+    max-height: 65%;
     width: 100%;
-    padding: 20px;
+    padding: 0 16px 16px;
+    border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    overflow: hidden;
+    transform: translateY(calc(100% - 56px));
+    transition: transform 250ms ease;
+  }
+  #side.open {
+    transform: none;
+    overflow-y: auto;
+  }
+  #side-handle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    width: calc(100% + 32px);
+    min-height: 56px;
+    margin: 0 -16px;
+    padding: 8px 16px;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    background: var(--panel);
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  #side-handle::before {
+    content: "";
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--text-2);
+    opacity: 0.6;
+  }
+  #side > .row:first-of-type {
+    display: none;
+  }
+  #loading {
+    bottom: 72px;
+  }
+}
+@media (max-width: 800px) and (prefers-reduced-motion: reduce) {
+  #side {
+    transition: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

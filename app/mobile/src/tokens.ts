@@ -34,6 +34,8 @@ export const color = {
   infoSurface: "#253e5f", // --info-surface
   warning: "#d1a041", // --warning-text
   warningSurface: "#483a0f", // --warning-surface
+  /** Behind a sheet (tokens.css --scrim). */
+  scrim: "rgba(0, 0, 0, 0.66)", // --scrim
 } as const;
 
 /** Radii (tokens.css --radius-*). */

@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { api, type Folder } from "./api";
 import { asFolder, folderColor } from "./folder-colors";
 import { color, radius, space, text, touchMin, weight } from "./tokens";
 import { styles } from "./ui";
+import { useStore } from "./store";
 
 /** Choose the folder a task or event belongs to; its dot is the folder's graph colour. */
 export function FolderPicker({
@@ -13,13 +13,12 @@ export function FolderPicker({
   value: string | null | undefined;
   onChange: (folder: string) => void;
 }) {
-  const [folders, setFolders] = useState<Folder[]>([]);
-  useEffect(() => {
-    void api
-      .folders()
-      .then(setFolders)
-      .catch(() => setFolders([]));
-  }, []);
+  // Loaded once and kept (2026-12-04), like the rest of the app.
+  const folders =
+    useStore<Folder[]>("folders", api.folders, {
+      maxAge: 10 * 60000,
+      persist: true,
+    }).data || [];
   const current = asFolder(value);
   const label = (f: Folder) =>
     f.value === "cross"

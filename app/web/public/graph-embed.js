@@ -41,9 +41,40 @@
   theme?.addEventListener("change", () => {
     if (state.theme === "dark") applyLook();
   });
+  // Phone sheet (2026-12-04): a handle opens and closes the details; searching or selecting
+  // a note opens it, so the map keeps the whole frame the rest of the time.
+  const side = document.getElementById("side");
+  const handle = document.createElement("button");
+  handle.id = "side-handle";
+  handle.type = "button";
+  handle.setAttribute("aria-controls", "side");
+  const setOpen = (open) => {
+    side?.classList.toggle("open", open);
+    handle.setAttribute("aria-expanded", String(open));
+    handle.textContent = open ? "Hide details" : "Search and details";
+    if (!open && side) side.scrollTop = 0;
+  };
+  if (side) {
+    side.prepend(handle);
+    setOpen(false);
+    handle.addEventListener("click", () =>
+      setOpen(!side.classList.contains("open")),
+    );
+    document
+      .getElementById("search")
+      ?.addEventListener("focus", () => setOpen(true));
+  }
   const info = document.getElementById("info");
+  let lastSelected = null;
   const decorate = () => {
     const node = DATA.nodes.find((n) => n.id === state.selected);
+    if (state.selected != null && state.selected !== lastSelected) {
+      setOpen(true);
+      // The note's details first, not the view controls above them.
+      if (side && info && side.classList.contains("open"))
+        side.scrollTop = Math.max(0, info.offsetTop - handle.offsetHeight);
+    }
+    lastSelected = state.selected;
     const link = info?.querySelector("a");
     if (link && node) {
       link.href = `/notes?note=${encodeURIComponent(node.slug)}`;

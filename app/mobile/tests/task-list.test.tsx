@@ -23,6 +23,8 @@ jest.mock("../src/api", () => ({
   },
 }));
 jest.mock("../src/workspace", () => ({
+  planningKey: (start: string, end: string, tz: string) =>
+    `planning:${start}:${end}:${tz}`,
   useWorkspace: () => ({
     timezone: "Europe/Berlin",
     revision: 0,
@@ -32,12 +34,48 @@ jest.mock("../src/workspace", () => ({
 
 beforeEach(() => jest.clearAllMocks());
 
-test("New task opens the full task form", async () => {
+// Manoj, 2026-12-04: quick add first, written in one line; More details opens the full form.
+test("New task opens quick add, which reads the line and saves the task and its time", async () => {
+  (api.plan as jest.Mock).mockClear().mockResolvedValueOnce({ id: "t1" });
   render(<TaskList active />);
   await waitFor(() => expect(api.planning).toHaveBeenCalled());
   fireEvent.press(screen.getByLabelText("New task"));
+  fireEvent.changeText(
+    screen.getByLabelText("Title, date and time"),
+    "Swim tomorrow 7am 45m",
+  );
+  expect(screen.getByLabelText("Tomorrow")).toBeTruthy();
+  expect(screen.getByLabelText("07:00")).toBeTruthy();
+  expect(screen.getByLabelText("45 min")).toBeTruthy();
+  fireEvent.press(screen.getByText("Add"));
+  await waitFor(() => expect(api.plan).toHaveBeenCalledTimes(2));
+  const [kind, task] = (api.plan as jest.Mock).mock.calls[0];
+  expect(kind).toBe("task.create");
+  expect(task).toMatchObject({
+    title: "Swim",
+    objective: "Swim",
+    estimated_minutes: 45,
+  });
+  expect((api.plan as jest.Mock).mock.calls[1][0]).toBe("block.create");
+  expect((api.plan as jest.Mock).mock.calls[1][1]).toMatchObject({
+    task_id: "t1",
+    duration_minutes: 45,
+  });
+  expect((api.plan as jest.Mock).mock.calls[1][1].start).toMatch(/T07:00$/);
+});
+
+test("More details opens the full form with what was written", async () => {
+  render(<TaskList active />);
+  fireEvent.press(await screen.findByLabelText("New task"));
+  fireEvent.changeText(
+    screen.getByLabelText("Title, date and time"),
+    "Read 20 min",
+  );
+  fireEvent.press(screen.getByText("More details"));
   expect(await screen.findByLabelText("Task title")).toBeTruthy();
-  expect(screen.getByLabelText("Goal")).toBeTruthy();
+  expect(screen.getByLabelText("Task title").props.value).toBe("Read");
+  expect(screen.getByLabelText("Goal").props.value).toBe("Read"); // starts as the title
+  expect(screen.getByDisplayValue("20")).toBeTruthy();
   expect(screen.getByText("Save task")).toBeTruthy();
 });
 
