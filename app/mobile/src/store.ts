@@ -14,7 +14,11 @@ type Entry<T> = {
   at: number; // when the value was fetched; 0 = stale
   pending?: Promise<T>;
   error?: string;
+  failedAt?: number; // when the last load failed; automatic reloads wait RETRY_AFTER
 };
+
+/** After a failed load, screens wait this long before trying again on their own. */
+export const RETRY_AFTER = 30000;
 
 const entries = new Map<string, Entry<unknown>>();
 const listeners = new Map<string, Set<() => void>>();
@@ -63,7 +67,9 @@ export function load<T>(
         at: current?.at ?? 0,
         pending: undefined,
         error: e instanceof Error ? e.message : "Could not load.",
+        failedAt: Date.now(),
       });
+      console.warn(`store: ${key} failed`, e instanceof Error ? e.message : e);
       notify(key);
       throw e;
     },
@@ -91,7 +97,7 @@ export function ensure<T>(
 export function invalidate(prefix: string) {
   for (const [key, entry] of entries)
     if (key.startsWith(prefix)) {
-      entries.set(key, { ...entry, at: 0 });
+      entries.set(key, { ...entry, at: 0, failedAt: undefined });
       notify(key);
     }
 }
@@ -109,6 +115,7 @@ export function useStore<T>(
 ) {
   const { active = true, maxAge = 60000, persist = false } = options;
   const [, setTick] = useState(0);
+  const [retry, setRetry] = useState(0);
   const loaderRef = useRef(loader);
   loaderRef.current = loader;
   useEffect(() => {
@@ -122,10 +129,18 @@ export function useStore<T>(
   }, [key]);
   const entry = entries.get(key) as Entry<T> | undefined;
   const stale = !entry || Date.now() - entry.at >= maxAge;
+  const failedAt = entry?.failedAt;
   useEffect(() => {
     if (!active || !stale || entry?.pending) return;
+    // A failed load is not retried at once (that loop filled the phone's memory and got
+    // the app killed, 2026-12-04); it waits RETRY_AFTER, then tries again.
+    const wait = failedAt ? failedAt + RETRY_AFTER - Date.now() : 0;
+    if (wait > 0) {
+      const timer = setTimeout(() => setRetry((n) => n + 1), wait);
+      return () => clearTimeout(timer);
+    }
     void load(key, () => loaderRef.current(), { persist }).catch(() => {});
-  }, [active, key, stale, entry?.pending, persist]);
+  }, [active, key, stale, entry?.pending, failedAt, retry, persist]);
   useEffect(() => {
     if (!active) return;
     const sub = AppState.addEventListener("change", (state) => {

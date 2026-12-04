@@ -5,6 +5,7 @@ import {
   ensure,
   invalidate,
   peek,
+  RETRY_AFTER,
   seed,
   useStore,
 } from "../src/store";
@@ -64,4 +65,36 @@ test("the phone's copy seeds the screen before the server answers", () => {
   expect(peek("k")).toBe("saved");
   render(<Show name="a" loader={() => new Promise(() => {})} />);
   expect(screen.getByText("a: saved")).toBeTruthy();
+});
+
+// 2026-12-04: a failing request retried at once in a loop, filled the phone's memory and got
+// the app killed. A failure now waits RETRY_AFTER before the screen tries again.
+test("a failing load waits before retrying instead of looping", async () => {
+  jest.useFakeTimers();
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const loader = jest.fn(async () => {
+      throw new Error("down");
+    });
+    render(<Show name="a" loader={loader} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      jest.advanceTimersByTime(RETRY_AFTER);
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    invalidate("k"); // an explicit retry does not wait
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(loader).toHaveBeenCalledTimes(3);
+  } finally {
+    warn.mockRestore();
+    jest.useRealTimers();
+  }
 });

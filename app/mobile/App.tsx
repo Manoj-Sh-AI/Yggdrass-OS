@@ -88,7 +88,9 @@ function Warmup({ onWarm }: { onWarm: (tabs: Tab[]) => void }) {
       { persist: true },
     ).catch(() => {});
     const timer = setTimeout(
-      () => onWarm(["tasks", "calendar", "notes", "graph"]),
+      // Not the graph: its page, loaded while hidden (0×0), grew GPU memory until Android
+      // killed the app (2026-12-04, measured with dumpsys meminfo). It loads on first open.
+      () => onWarm(["tasks", "calendar", "notes"]),
       2500,
     );
     return () => clearTimeout(timer);
