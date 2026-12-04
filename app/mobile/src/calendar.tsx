@@ -6,6 +6,14 @@ import { Button, ErrorText, Field, Panel, Sheet, styles } from "./ui";
 import { FolderPicker } from "./folder-picker";
 import { useWorkspace } from "./workspace";
 import type { DateItem, TimedItem } from "./types";
+import type { Draft } from "./quick-add";
+
+/** The clock time `minutes` after `time` (HH:mm), within the day. */
+function endClock(time: string, minutes: number) {
+  const [h, m] = time.split(":").map(Number);
+  const total = Math.min(h * 60 + m + minutes, 23 * 60 + 59);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
 
 export type Selection =
   | { type: "date"; item: DateItem }
@@ -15,9 +23,12 @@ export function EventEditor({
   selection,
   onClose,
   onSaved,
+  draft,
 }: {
   day: string;
   selection: Selection | null;
+  /** What quick add held when "More details" was tapped. */
+  draft?: Draft;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -27,11 +38,15 @@ export function EventEditor({
   );
   const item = selection?.item;
   const [folder, setFolder] = useState(
-    selection?.type === "event" ? selection.item.area || "cross" : "cross",
+    selection?.type === "event"
+      ? selection.item.area || "cross"
+      : draft?.folder || "cross",
   );
   const [answer, setAnswer] = useState("");
-  const [title, setTitle] = useState(item?.title || "");
-  const [description, setDescription] = useState(item?.description || "");
+  const [title, setTitle] = useState(item?.title || draft?.title || "");
+  const [description, setDescription] = useState(
+    item?.description || draft?.description || "",
+  );
   const [date, setDate] = useState(
     selection?.type === "date"
       ? selection.item.starts_on
@@ -45,12 +60,14 @@ export function EventEditor({
   const [start, setStart] = useState(
     selection && selection.type !== "date"
       ? wallClock(selection.item.starts_at, timezone)
-      : "09:00",
+      : draft?.time || "09:00",
   );
   const [end, setEnd] = useState(
     selection && selection.type !== "date"
       ? wallClock(selection.item.ends_at, timezone)
-      : "10:00",
+      : draft?.time
+        ? endClock(draft.time, draft.minutes)
+        : "10:00",
   );
   const [busy, setBusy] = useState(false);
   const [endDate, setEndDate] = useState(

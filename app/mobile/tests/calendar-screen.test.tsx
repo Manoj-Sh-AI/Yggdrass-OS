@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react-native";
 import { Calendar } from "../src/calendar";
 import { api } from "../src/api";
 import { addDays, dayKey } from "../src/dates";
@@ -99,9 +104,44 @@ test("filters hide a kind of item", () => {
   expect(screen.getByLabelText("Event: Invented dentist")).toBeTruthy();
 });
 
-test("a new task from the calendar starts due on the chosen day", () => {
+test("a new task from the calendar starts due on the chosen day", async () => {
+  (api.plan as jest.Mock).mockClear().mockResolvedValue({});
   render(<Calendar active />);
   fireEvent.press(screen.getByLabelText("Create"));
   fireEvent.press(screen.getByLabelText("New task"));
-  expect(screen.getByDisplayValue(today)).toBeTruthy();
+  expect(screen.getByLabelText("Today")).toBeTruthy(); // the date chip
+  fireEvent.changeText(
+    screen.getByLabelText("Title, date and time"),
+    "Invented chore",
+  );
+  fireEvent.press(screen.getByText("Add"));
+  await waitFor(() =>
+    expect(api.plan).toHaveBeenCalledWith(
+      "task.create",
+      expect.objectContaining({ title: "Invented chore", due_date: today }),
+    ),
+  );
+});
+
+test("tapping an hour adds an event at that time, an hour long", async () => {
+  (api.plan as jest.Mock).mockClear().mockResolvedValue({});
+  render(<Calendar active />);
+  fireEvent.press(screen.getByLabelText("Calendar views and filters"));
+  fireEvent.press(screen.getByLabelText("Month"));
+  fireEvent.press(screen.getByLabelText(`${tomorrow}, 2 items`));
+  fireEvent.press(screen.getByLabelText(`New event ${tomorrow} 09:00`));
+  expect(screen.getByLabelText("09:00")).toBeTruthy();
+  fireEvent.changeText(
+    screen.getByLabelText("Title, date and time"),
+    "Invented call",
+  );
+  fireEvent.press(screen.getByText("Add"));
+  await waitFor(() =>
+    expect(api.plan).toHaveBeenCalledWith(
+      "event.create",
+      expect.objectContaining({ title: "Invented call" }),
+    ),
+  );
+  const event = (api.plan as jest.Mock).mock.calls[0][1];
+  expect(Date.parse(event.end) - Date.parse(event.start)).toBe(60 * 60000);
 });

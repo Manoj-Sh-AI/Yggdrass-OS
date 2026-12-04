@@ -25,6 +25,7 @@ import {
 } from "./ui";
 import { usePlanning, useWorkspace } from "./workspace";
 import type { Snapshot, Task } from "./types";
+import type { Draft } from "./quick-add";
 
 export function focusData(snapshot: Snapshot, task: Task) {
   const session = snapshot.sessions.find((s) => s.ended_at === null);
@@ -53,6 +54,7 @@ export function TaskEditor({
   onSaved,
   initialDue = "",
   block,
+  draft,
 }: {
   task: Task | null;
   onClose: () => void;
@@ -61,30 +63,48 @@ export function TaskEditor({
   initialDue?: string;
   /** The task's current time block (its start time), when it has one. */
   block?: Block;
+  /** What quick add held when "More details" was tapped. */
+  draft?: Draft;
 }) {
   const { timezone } = useWorkspace();
-  const [title, setTitle] = useState(task?.title || "");
-  const [goal, setGoal] = useState(task?.objective || "");
-  const [description, setDescription] = useState(task?.description || "");
+  const [title, setTitle] = useState(task?.title || draft?.title || "");
+  const [goal, setGoal] = useState(task?.objective || draft?.title || "");
+  const [description, setDescription] = useState(
+    task?.description || draft?.description || "",
+  );
   const zone = task?.timezone || timezone;
-  const [due, setDue] = useState(task?.due_date || initialDue);
+  const [due, setDue] = useState(
+    task?.due_date || draft?.dueDay || draft?.day || initialDue,
+  );
   const [deadlineDay, setDeadlineDay] = useState(
-    task?.deadline_at ? dayKey(new Date(task.deadline_at), zone) : "",
+    task?.deadline_at
+      ? dayKey(new Date(task.deadline_at), zone)
+      : draft?.dueTime
+        ? draft.dueDay || ""
+        : "",
   );
   const [deadlineTime, setDeadlineTime] = useState(
-    task?.deadline_at ? wallClock(task.deadline_at, zone) : "",
+    task?.deadline_at
+      ? wallClock(task.deadline_at, zone)
+      : draft?.dueTime || "",
   );
-  const [minutes, setMinutes] = useState(String(task?.estimated_minutes || 30));
+  const [minutes, setMinutes] = useState(
+    String(task?.estimated_minutes || draft?.minutes || 30),
+  );
   // Start time (Manoj, 2026-12-02): when he plans to begin. It is the task's time block,
   // as long as the estimate; the reminder call rings 5 minutes before it.
   const [startDay, setStartDay] = useState(
-    block ? dayKey(new Date(block.starts_at), zone) : "",
+    block
+      ? dayKey(new Date(block.starts_at), zone)
+      : draft?.time
+        ? draft.day || ""
+        : "",
   );
   const [startTime, setStartTime] = useState(
-    block ? wallClock(block.starts_at, zone) : "",
+    block ? wallClock(block.starts_at, zone) : draft?.time || "",
   );
   // The folder (its colour in lists and the graph); old tasks' words like "work" mean none.
-  const [folder, setFolder] = useState(asFolder(task?.area));
+  const [folder, setFolder] = useState(asFolder(task?.area || draft?.folder));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function save() {

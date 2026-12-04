@@ -19,6 +19,7 @@
     "@livekit/react-native": "^3.1.1",
     "@livekit/react-native-expo-plugin": "^1.1.0",
     "@livekit/react-native-webrtc": "^150.1.1",
+    "@react-native-community/datetimepicker": "8.4.4",
     "expo": "~54.0.0",
     "expo-application": "~7.0.8",
     "expo-crypto": "~15.0.0",

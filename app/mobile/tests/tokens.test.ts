@@ -27,6 +27,7 @@ it("open-air colours match open-air.css", () => {
   has(openAir, `.button { background: ${color.buttonFill}; border-color: ${color.buttonBorder};`);
   has(openAir, `background: ${color.selected};`);
   has(tokens, "--hairline-ink: #dedcd1;");
+  has(tokens, `--scrim: ${color.scrim};`);
   has(tokens, "--hairline: color-mix(in oklab, var(--hairline-ink) 15%, transparent);");
   expect(color.hairline).toBe("rgba(222, 220, 209, 0.15)");
 });

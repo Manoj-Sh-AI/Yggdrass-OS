@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { api } from "./api";
 import { addDays, clock, dayKey, formatDate } from "./dates";
+import { QuickAdd, type Draft } from "./quick-add";
 import { TaskDetails, TaskEditor, taskBlock } from "./tasks";
 import { useStore } from "./store";
 import {
@@ -112,6 +113,9 @@ export function TaskList({
   const mode = fixed || picked;
   const [selected, setSelected] = useState<Task | null>(null);
   const [editing, setEditing] = useState<Task | null | "new">(null);
+  // Quick add first (2026-12-04); "More details" hands its draft to the full form.
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState<Draft | undefined>(undefined);
   const [moving, setMoving] = useState<Task | null>(null);
   const [ticked, setTicked] = useState<Record<string, true>>({});
   const [toast, setToast] = useState<{
@@ -322,7 +326,7 @@ export function TaskList({
       {mode !== "done" && (
         // Opens the full form (Manoj, 2026-12-02): title, folder, goal, due date, deadline
         // and estimate, starting on the day this list shows.
-        <NewTaskButton onPress={() => setEditing("new")} />
+        <NewTaskButton onPress={() => setAdding(true)} />
       )}
       {toast && (
         <View style={local.toast} accessibilityLiveRegion="polite">
@@ -369,14 +373,31 @@ export function TaskList({
             </Pressable>
           ))}
       </Sheet>
+      {adding && (
+        <QuickAdd
+          day={newDue || undefined}
+          allowEvent={false}
+          onClose={() => setAdding(false)}
+          onSaved={changed}
+          onMore={(d) => {
+            setAdding(false);
+            setDraft(d);
+            setEditing("new");
+          }}
+        />
+      )}
       {editing && (
         <TaskEditor
           task={editing === "new" ? null : editing}
+          draft={editing === "new" ? draft : undefined}
           initialDue={newDue}
           block={
             editing === "new" ? undefined : taskBlock(snapshot, editing.id)
           }
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            setDraft(undefined);
+          }}
           onSaved={changed}
         />
       )}
