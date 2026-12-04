@@ -293,7 +293,9 @@ function Application() {
               )}
               {value === "tasks" && <TaskList active={tab === value} />}
               {value === "calendar" && <Calendar active={tab === value} />}
-              {value === "chat" && <Chat active={tab === value} />}
+              {value === "chat" && (
+                <Chat active={tab === value} onNavigate={open} />
+              )}
               {value === "calls" && <Calls />}
               {value === "connectors" && <Connectors active={tab === value} />}
               {value === "skills" && <Skills active={tab === value} />}
