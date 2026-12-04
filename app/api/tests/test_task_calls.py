@@ -283,3 +283,37 @@ def test_a_stale_delete_is_refused(calls):  # noqa: F811
     client, _, clock = calls
     made, _ = make_task(client, clock, title="Invented kept")
     send(client, "task.delete", {}, made["id"], made["version"] + 5, status=409)
+
+
+def test_delete_removes_a_task_with_a_start_time(calls):  # noqa: F811
+    """2026-12-04, on the phone: a task's reminders point at its time block, so deleting a
+    task with a start time failed until the reminders went first (migration 050)."""
+    client, service, clock = calls
+    start = clock[0] + timedelta(minutes=40)
+    made = send(client, "task.create", {
+        "title": "Invented block gone", "objective": "Write three invented lines",
+        "estimated_minutes": 30, "timezone": "Europe/Berlin",
+    })  # fmt: skip
+    send(client, "block.create", {
+        "task_id": made["id"], "start": start.astimezone(ZONE).replace(tzinfo=None).isoformat(),
+        "duration_minutes": 30, "timezone": "Europe/Berlin",
+    })  # fmt: skip
+    with service.database.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) AS n FROM app.reminder_requests WHERE block_id IS NOT NULL "
+                "AND task_id=%s",
+                (made["id"],),
+            ).fetchone()["n"]
+            > 0
+        )  # the case that failed: a reminder on the block
+        version = db.execute("SELECT version FROM app.tasks WHERE id=%s", (made["id"],)).fetchone()
+    assert send(client, "task.delete", {}, made["id"], version["version"])["deleted"] is True
+    with service.database.connect() as db:
+        for table in ("execution_blocks", "reminder_requests"):
+            assert (
+                db.execute(
+                    f"SELECT count(*) AS n FROM app.{table} WHERE task_id=%s", (made["id"],)
+                ).fetchone()["n"]
+                == 0
+            )
