@@ -53,7 +53,7 @@ function useLook(entry: Entry) {
   return lookOf(useContext(Looks), entry);
 }
 import { Feather } from "@expo/vector-icons";
-import { radius, text, touchMin, weight } from "./tokens";
+import { kind, radius, text, touchMin, weight } from "./tokens";
 
 const HOUR = 56; // timeline height of one hour
 const GUTTER = 48; // hour labels / date column
@@ -112,6 +112,9 @@ function Chip({
         borderRadius: radius.xl,
         borderWidth: 1,
         borderStyle: entry.kind === "availability" ? "dashed" : "solid",
+        // Kind colour (Manoj, 2026-12-05): events carry a blue leading edge; the fill
+        // stays the folder colour, tasks stay neutral.
+        ...(filled && { borderLeftWidth: 4, borderLeftColor: kind.event }),
         borderColor: look
           ? look.fill
           : filled
@@ -325,6 +328,10 @@ function MonthGrid({
                         paddingHorizontal: 2,
                         borderRadius: radius.xs,
                         overflow: "hidden",
+                        ...(filledKind(e) && {
+                          borderLeftWidth: 3,
+                          borderLeftColor: kind.event,
+                        }),
                         color: filledKind(e) ? colors.ink : colors.text,
                         backgroundColor:
                           lookOf(looks, e)?.fill ??
@@ -524,6 +531,10 @@ function Timeline({
                       borderRadius: radius.xl,
                       borderWidth: 1,
                       borderStyle: filled ? "solid" : "dashed",
+                      ...(filled && {
+                        borderLeftWidth: 4,
+                        borderLeftColor: kind.event,
+                      }),
                       borderColor: look
                         ? look.fill
                         : filled

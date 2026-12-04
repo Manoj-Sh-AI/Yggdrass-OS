@@ -291,3 +291,15 @@ model's explanation labelled as its note; "This cannot be undone" on irreversibl
 - Removing a folder opens a dialog naming the notes that move to Cross; on a phone, notes
   it may not show are counted, not named. [derived from the mobile sensitivity policy]
 - `.shelf-actions` uses only `--spacing` multiples. [cited: token layer]
+
+## Item kinds get a colour (2026-12-05)
+
+- Three new tokens, approved by Manoj on 2026-12-05: `--kind-event` #56b4e9, `--kind-routine`
+  #009e73 and `--kind-call` #cc79a7. They come from the Okabe-Ito palette, which stays
+  distinguishable with the common colour-vision deficiencies. Tasks stay neutral.
+  [cited: Okabe & Ito 2008]
+- Folder colours still fill an item, so the kind colour goes on a second channel: a
+  leading edge on events in the calendar (4px on chips and timeline blocks, 3px in month
+  cells), and the icon tint for routines (repeat icon), calls (phone icon) and Today's next
+  event. A missed call keeps the danger colour. [proposal]
+- A kind colour always comes with a kind icon or word, never colour alone. [cited: WCAG 1.4.1]
