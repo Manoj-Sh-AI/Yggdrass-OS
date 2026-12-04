@@ -11,7 +11,6 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { onSessionExpired, restore, session, signIn } from "./src/api";
-import { BackgroundJobs } from "./src/background-ui";
 import { CallProvider, Calls, useCalls } from "./src/call-ui";
 import { useSelfUpdate } from "./src/self-update";
 import { Calendar } from "./src/calendar";
@@ -50,7 +49,6 @@ type Tab =
   | "graph"
   | "settings"
   | "calls"
-  | "background"
   | "connectors"
   | "skills";
 const moreTabs: Tab[] = [
@@ -60,7 +58,6 @@ const moreTabs: Tab[] = [
   "skills",
   "settings",
   "calls",
-  "background",
 ];
 /** Native updates install only while no call is ringing or in progress. */
 function SelfUpdate() {
@@ -251,9 +248,6 @@ function Application() {
               {value === "calls" && <Calls />}
               {value === "connectors" && <Connectors active={tab === value} />}
               {value === "skills" && <Skills active={tab === value} />}
-              {value === "background" && (
-                <BackgroundJobs active={tab === value} />
-              )}
               {(value === "notes" || value === "graph") && (
                 <Embedded view={value} active={tab === value} />
               )}
@@ -281,11 +275,6 @@ function Application() {
                         ],
                         ["skills", "Skills", "What Yggdras knows how to do"],
                         ["calls", "Calls", "Talk with Yggdras"],
-                        [
-                          "background",
-                          "Background jobs",
-                          "Work running for you",
-                        ],
                         ["settings", "Settings", "Account and preferences"],
                       ] as const
                     ).map(([value, label, hint], index) => {
@@ -296,7 +285,6 @@ function Application() {
                           connectors: "link",
                           skills: "zap",
                           calls: "phone",
-                          background: "activity",
                           settings: "settings",
                         } as const
                       )[value];

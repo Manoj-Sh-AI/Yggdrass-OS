@@ -350,6 +350,74 @@ class YggdrasMessagingService : ExpoFirebaseMessagingService() {
   }
 }
 
+
+/**
+ * The call screen shown over the lock screen when the app is closed (Manoj, 2026-12-04: "the
+ * interface is shitty"). A phone-call layout in the app's own colours (tokens.ts): who is
+ * calling, then round Decline (left) and Answer (right) buttons with labels. The push never
+ * carries the item's details, so the screen names no task or event.
+ */
+private fun incomingLayout(context: Context, onAction: (String) -> Unit): android.view.View {
+  val density = context.resources.displayMetrics.density
+  fun dp(value: Int) = (value * density).toInt()
+  val bg = 0xff232b2d.toInt(); val text = 0xfff6f5ed.toInt(); val muted = 0xffcbd2cc.toInt()
+  val accent = 0xffdce2cf.toInt(); val accentInk = 0xff29342c.toInt()
+  val danger = 0xff602a28.toInt(); val success = 0xff1b4614.toInt()
+  fun circle(color: Int) = android.graphics.drawable.GradientDrawable().apply {
+    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(color)
+  }
+  val root = LinearLayout(context).apply {
+    orientation = LinearLayout.VERTICAL
+    gravity = android.view.Gravity.CENTER_HORIZONTAL
+    setBackgroundColor(bg)
+    setPadding(dp(32), dp(96), dp(32), dp(72))
+  }
+  root.addView(TextView(context).apply {
+    this.text = "Incoming call"; textSize = 16f; setTextColor(muted)
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Y"; textSize = 40f; setTextColor(accentInk)
+    gravity = android.view.Gravity.CENTER; background = circle(accent)
+    layoutParams = LinearLayout.LayoutParams(dp(112), dp(112)).apply { topMargin = dp(40) }
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Yggdras"; textSize = 34f; setTextColor(text)
+    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(24) }
+  })
+  root.addView(TextView(context).apply {
+    this.text = "Scheduled check-in"; textSize = 17f; setTextColor(muted)
+    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+  })
+  root.addView(android.view.View(context), LinearLayout.LayoutParams(1, 0, 1f)) // pushes the buttons down
+  val row = LinearLayout(context).apply {
+    orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER
+  }
+  for ((which, label, color, icon) in listOf(
+    listOf("decline", "Decline", danger, android.R.drawable.ic_menu_close_clear_cancel),
+    listOf("answer", "Answer", success, android.R.drawable.sym_action_call),
+  )) {
+    val column = LinearLayout(context).apply {
+      orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL
+      layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+    }
+    column.addView(android.widget.ImageButton(context).apply {
+      setImageResource(icon as Int); setColorFilter(text)
+      background = circle(color as Int)
+      contentDescription = label as String
+      layoutParams = LinearLayout.LayoutParams(dp(76), dp(76))
+      setOnClickListener { onAction(which as String) }
+    })
+    column.addView(TextView(context).apply {
+      this.text = label as String; textSize = 15f; setTextColor(text)
+      layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+    })
+    row.addView(column)
+  }
+  root.addView(row)
+  return root
+}
+
 class YggdrasIncomingActivity : Activity() {
   private var id = ""
   private val handler = Handler(Looper.getMainLooper())
@@ -364,13 +432,11 @@ class YggdrasIncomingActivity : Activity() {
     if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true) }
     val filter = IntentFilter(CLOSED)
     if (Build.VERSION.SDK_INT >= 33) registerReceiver(closed,filter,Context.RECEIVER_NOT_EXPORTED) else registerReceiver(closed,filter)
-    val layout = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=android.view.Gravity.CENTER; setPadding(48,48,48,48); setBackgroundColor(0xff0c1716.toInt()) }
-    layout.addView(TextView(this).apply { text="Yggdras is calling"; textSize=28f; setTextColor(0xfff0f7f2.toInt()) })
-    for (which in listOf("answer","decline")) layout.addView(Button(this).apply {
-      text=which.replaceFirstChar { it.uppercase() }; minHeight=64
-      setOnClickListener { stopRing(this@YggdrasIncomingActivity,this@YggdrasIncomingActivity.id);action(this@YggdrasIncomingActivity,this@YggdrasIncomingActivity.id,which).send();finish() }
+    setContentView(incomingLayout(this) { which ->
+      stopRing(this@YggdrasIncomingActivity, this@YggdrasIncomingActivity.id)
+      action(this@YggdrasIncomingActivity, this@YggdrasIncomingActivity.id, which).send()
+      finish()
     })
-    setContentView(layout)
     handler.postDelayed({ finish() },remaining.coerceAtMost(RING))
   }
   override fun onDestroy() { handler.removeCallbacksAndMessages(null);try { unregisterReceiver(closed) } catch (_: IllegalArgumentException) {};super.onDestroy() }

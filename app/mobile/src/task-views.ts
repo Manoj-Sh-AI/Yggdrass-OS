@@ -199,12 +199,53 @@ export function inbox(snapshot: Snapshot): Section[] {
   return items.length ? [{ key: "inbox", title: "No date", items }] : [];
 }
 
-export function done(snapshot: Snapshot): Section[] {
-  const items = snapshot.tasks
-    .filter((t) => t.done)
-    .sort((a, b) => b.version - a.version)
-    .map((t): Item => ({ kind: "task", key: `t:${t.id}`, task: t }));
-  return items.length ? [{ key: "done", title: "Completed", items }] : [];
+/**
+ * Done (Manoj, 2026-12-04): finished tasks and events that have ended, newest first, under
+ * the day they finished ("Today", "Yesterday", then the date).
+ */
+export function done(
+  snapshot: Snapshot,
+  day: string = dayKey(new Date(), "Europe/Berlin"),
+  timezone = "Europe/Berlin",
+  now = Date.now(),
+): Section[] {
+  const finished: { at: number; item: Item }[] = [
+    ...snapshot.tasks
+      .filter((t) => t.done)
+      .map((t) => ({
+        at: t.completed_at ? Date.parse(t.completed_at) : 0,
+        item: { kind: "task", key: `t:${t.id}`, task: t } as Item,
+      })),
+    ...(snapshot.events || [])
+      .filter((e) => Date.parse(e.ends_at) <= now)
+      .map((e) => ({
+        at: Date.parse(e.ends_at),
+        item: {
+          kind: "event",
+          key: `e:${e.id}`,
+          event: e,
+          at: e.starts_at,
+          until: e.ends_at,
+        } as Item,
+      })),
+  ].sort((a, b) => b.at - a.at);
+  const yesterday = addDays(day, -1);
+  const sections: Section[] = [];
+  for (const { at, item } of finished) {
+    const key = at ? dayKey(new Date(at), timezone) : "earlier";
+    const title =
+      key === "earlier"
+        ? "Earlier"
+        : key === day
+          ? "Today"
+          : key === yesterday
+            ? "Yesterday"
+            : dayTitle(key, "");
+    const last = sections[sections.length - 1];
+    if (last && last.key === key) last.items.push(item);
+    else sections.push({ key, title, items: [item] });
+  }
+  return sections;
 }
 
 export function sections(
@@ -217,7 +258,7 @@ export function sections(
   if (view === "today") return today(snapshot, day, timezone, now);
   if (view === "upcoming") return upcoming(snapshot, day, timezone);
   if (view === "inbox") return inbox(snapshot);
-  return done(snapshot);
+  return done(snapshot, day, timezone, now);
 }
 
 /** "Tomorrow", then "Wednesday, 2 Dec". */

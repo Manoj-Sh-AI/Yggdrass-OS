@@ -98,3 +98,13 @@ it("vibrates only when the ring or notification volume is 0", () => {
   expect(source).toContain("if (sound) CHANNEL else QUIET_CHANNEL");
   expect(source).toContain("if (callMaySound(context)) {"); // the in-app ringer too
 });
+
+// Manoj, 2026-12-04: the closed-app call screen is a proper call screen: Yggdras, then round
+// Decline (left) and Answer (right), in the app's colours; no task details (pushes carry none).
+it("shows a phone-call screen when the app is closed", () => {
+  expect(source).toContain('this.text = "Yggdras"; textSize = 34f');
+  expect(source).toMatch(
+    /listOf\("decline", "Decline"[\s\S]*listOf\("answer", "Answer"/,
+  );
+  expect(source).toContain("setContentView(incomingLayout(this)");
+});
