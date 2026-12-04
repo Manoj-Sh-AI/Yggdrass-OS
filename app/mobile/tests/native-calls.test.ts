@@ -30,8 +30,9 @@ it("vibrates on vibrate mode; only silent mode and Do Not Disturb keep it quiet"
   expect(source).not.toContain(
     "if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return",
   );
+  // Sound only on sound mode with both volumes above 0 (2026-12-04); vibrate otherwise.
   expect(source).toContain(
-    "if (audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {",
+    "audio.ringerMode == AudioManager.RINGER_MODE_NORMAL &&",
   );
   expect(source).toContain("setBypassDnd(false)");
 });
@@ -82,4 +83,18 @@ it("never shares a fixed notification id with another native notification", () =
   for (const used of [19421, 19431]) expect(ids).toContain(used); // the others in use
   for (const offset of [0, 1, 2])
     expect([19421, 19431]).not.toContain(missed + offset);
+});
+
+// Manoj, 2026-12-04: "even if the sound is 0 it rings loudly". With the ring or notification
+// volume at 0 (or vibrate mode) a call vibrates only, on its own soundless channel.
+it("vibrates only when the ring or notification volume is 0", () => {
+  expect(source).toContain(
+    "audio.getStreamVolume(AudioManager.STREAM_RING) > 0",
+  );
+  expect(source).toContain(
+    "audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) > 0",
+  );
+  expect(source).toContain("channel.setSound(null, null)");
+  expect(source).toContain("if (sound) CHANNEL else QUIET_CHANNEL");
+  expect(source).toContain("if (callMaySound(context)) {"); // the in-app ringer too
 });

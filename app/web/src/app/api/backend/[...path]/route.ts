@@ -18,9 +18,10 @@ async function proxy(
   const calendarContext =
     /^application\/connections\/calendar-context\/(date_item|availability)\/[a-fA-F0-9-]{36}$/;
   // Yggdras: requests, approval cards, Undo, feedback, events, devices, connector and skill
-  // catalogs, and calls.
+  // catalogs, and calls. `reminder` is the call screen's Start / Remove (2026-12-04: it was
+  // missing, so every tap was refused here and never reached the API).
   const yggdras =
-    /^(yggdras\/(requests|cards(\/[a-f0-9]{12}\/(approve|reject))?|undo|runs|events|devices|connectors(\/[a-z0-9-]{1,40}(\/(connect|disconnect))?)?|skills(\/[a-z0-9-]{1,40})?|notifications\/[a-zA-Z0-9-]{1,100}\/reply)|calls(\/(ring|schedule)|\/[a-fA-F0-9-]{36}\/(answer|decline|end))?)$/;
+    /^(yggdras\/(requests|cards(\/[a-f0-9]{12}\/(approve|reject))?|undo|runs|events|devices|connectors(\/[a-z0-9-]{1,40}(\/(connect|disconnect))?)?|skills(\/[a-z0-9-]{1,40})?|notifications\/[a-zA-Z0-9-]{1,100}\/reply)|calls(\/(ring|schedule)|\/[a-fA-F0-9-]{36}\/(answer|decline|end|reminder))?)$/;
   // Server-sent event streams pass through unbuffered (a reply as it is written; rings).
   // The chat's orchestrator (Assistant Transport); the run streams are SSE.
   const assistant =
@@ -32,7 +33,7 @@ async function proxy(
     path === "yggdras/events" ||
     path === "calls/events";
   const callRoutes =
-    /^calls(\/(capabilities|preferences|devices|schedule|reviews|simulation|events)|\/devices\/[a-fA-F0-9-]{36}|\/[a-fA-F0-9-]{36}\/(answer|decline|media|end)|\/reviews\/[a-fA-F0-9-]{36})?$/;
+    /^calls(\/(capabilities|preferences|devices|schedule|reviews|simulation|events)|\/devices\/[a-fA-F0-9-]{36}|\/[a-fA-F0-9-]{36}\/(answer|decline|media|end|reminder)|\/reviews\/[a-fA-F0-9-]{36})?$/;
   const mobile = path === "mobile/auth/login";
   const routines =
     /^application\/daily-routines(\/(settings|trigger|important|ack|journal|review|lessons|energy|pool|feedback|hypotheses|predictions(\/[a-fA-F0-9-]{36})?|filing(\/[a-fA-F0-9-]{36})?))?$/.test(
