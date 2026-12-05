@@ -303,3 +303,39 @@ def test_yggdras_on_a_reminder_call_hears_what_was_said_before_the_hand_off():
     assert yggdras.turn("move it to seven") == "ok"
     assert seen[0] == call
     assert len(call) == 2  # the call adds this turn itself; never twice
+
+
+def test_a_call_gets_todays_agenda_from_free_code_in_local_time():
+    """2026-12-05: replies were slow; 'what's on today' took four model calls in a row.
+    The agenda is read by code, so one model call can answer it."""
+    from datetime import UTC, date, datetime
+
+    from yggdress_app.voice_runtime import agenda
+
+    asked = []
+
+    class Tools:
+        def read(self, agent, values):
+            asked.append((agent, values["start"], values["end"]))
+            if agent == "calendar":
+                return {"event": {"items": [
+                    {"title": "Swim", "starts_at": "2026-12-05T17:00:00+00:00",
+                     "ends_at": "2026-12-05T18:00:00+00:00"},
+                    {"title": "Dentist", "starts_at": "2026-12-05T08:00:00+00:00",
+                     "ends_at": "2026-12-05T09:00:00+00:00"},
+                    {"title": "Gone", "starts_at": "2026-12-05T10:00:00+00:00",
+                     "ends_at": "2026-12-05T11:00:00+00:00", "cancelled": True}]}}  # fmt: skip
+            return {"task": {"items": [
+                {"title": "Pay rent", "due_date": "2026-12-01", "done": False},
+                {"title": "Old", "due_date": "2026-12-02", "done": True},
+                {"title": "Call mum", "due_date": "2026-12-05", "done": False}]}}  # fmt: skip
+
+    out = agenda(Tools(), "Europe/Berlin", datetime(2026, 12, 4, 23, 30, tzinfo=UTC))
+    assert out["today"] == "2026-12-05"  # 00:30 in Berlin is already the 5th
+    assert asked[0] == ("calendar", date(2026, 12, 5), date(2026, 12, 6))
+    assert [e["title"] for e in out["events"]] == ["Dentist", "Swim"]
+    assert out["events"][0]["starts"] == "Sat 05 Dec 09:00"
+    assert [(t["title"], t["overdue"]) for t in out["open_tasks"]] == [
+        ("Pay rent", True),
+        ("Call mum", False),
+    ]

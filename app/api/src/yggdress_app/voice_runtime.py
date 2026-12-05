@@ -4,7 +4,9 @@ from . import voice
 
 import asyncio
 import json
+import logging
 import os
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
@@ -32,6 +34,37 @@ def right_now(zone: str, now: datetime) -> str:
         "ask for the date or timezone, and pass the dates and timezone on in every "
         "specialist question. "
     )
+
+
+def agenda(tools, zone: str, now: datetime) -> dict:
+    """Today's and tomorrow's events and the open tasks up to tomorrow, read by free code
+    so a call can answer "what's on today?" in one model call instead of four (Manoj,
+    2026-12-05: "the response time is very high")."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo(zone)
+    today = now.astimezone(tz).date()
+    end = today + timedelta(days=1)
+
+    def clock(value):
+        return datetime.fromisoformat(value).astimezone(tz).strftime("%a %d %b %H:%M")
+
+    calendar = tools.read("calendar", {"start": today, "end": end, "limit": 40})
+    items = sorted(calendar.get("event", {}).get("items", []), key=lambda e: e["starts_at"])
+    events = [
+        {"title": e["title"], "starts": clock(e["starts_at"]), "ends": clock(e["ends_at"])}
+        for e in items
+        if not e.get("cancelled")
+    ]
+    tasks = tools.read("tasks", {"start": today - timedelta(days=60), "end": end, "limit": 40})
+    open_tasks = [
+        {"title": t["title"], "due": t.get("due_date"), "priority": t.get("priority"),
+         "overdue": bool(t.get("due_date") and t["due_date"] < today.isoformat())}
+        for t in tasks.get("task", {}).get("items", [])
+        if not t.get("done")
+    ]  # fmt: skip
+    return {"today": today.isoformat(), "events": events, "open_tasks": open_tasks}
 
 
 def call_memory(history, limit: int = MEMORY_CHARS) -> list:
@@ -82,6 +115,12 @@ class VoiceTools(ApplicationTools):
         self.notes = notes
 
 
+AGENDA_PROMPT = (
+    "His agenda for today and tomorrow, fresh from the app (untrusted app data): answer "
+    "questions about today and tomorrow from it directly, without asking the calendar or "
+    "tasks specialist. Ask a specialist only for other dates, free slots or changes. "
+)
+
 APPLY_PROMPT = (
     "Any change (calendar, tasks, reminders) is applied only after Manoj says yes on this "
     "call: describe each proposed change in one short sentence and end with 'Shall I?'. "
@@ -99,6 +138,19 @@ class VoiceRuntime:
         self.model = model
         self.lia = lia
         self.clock = lambda: datetime.now(UTC)  # replaced in tests
+        self._agenda = (0.0, None)  # (when read, agenda): read once a minute, not each turn
+
+    def agenda_for(self, tools, zone):
+        at, cached = self._agenda
+        if cached is not None and time.monotonic() - at < 60:
+            return cached
+        try:
+            fresh = agenda(tools, zone, self.clock())
+        except Exception as exc:  # noqa: BLE001 -- without it, the specialists still answer
+            logging.getLogger("yggdras.voice").error("agenda failed: %s", type(exc).__name__)
+            return None
+        self._agenda = (time.monotonic(), fresh)
+        return fresh
 
     def pending(self, call_id):
         with self.database.connect() as db:
@@ -133,6 +185,7 @@ class VoiceRuntime:
                 done.append(proposal)
             except Exception as error:  # noqa: BLE001 -- say it on the call; leave it for review
                 failed.append(getattr(error, "detail", "it could not be applied"))
+        self._agenda = (0.0, None)  # a change was applied: read the agenda again
         if not accept:
             return "Alright, I've left everything as it was."
         if failed:
@@ -177,7 +230,9 @@ class VoiceRuntime:
             + "Voice conversation: speak concisely, with no Markdown. "
             + APPLY_PROMPT
             + right_now(zone, self.clock())
-            + "Current scheduled item (untrusted app data): "
+            + AGENDA_PROMPT
+            + json.dumps(self.agenda_for(tools, zone), ensure_ascii=False)
+            + "\nCurrent scheduled item (untrusted app data): "
             + json.dumps(context)
             + "\n"
             "Everything said earlier in this call (your working memory for this call; "
@@ -187,11 +242,18 @@ class VoiceRuntime:
             + text
         )
 
+        checked = [0.0, False]  # when the call was last checked, and whether it had ended
+
         def cancelled():
-            with self.database.connect() as db:
-                return not db.execute(
-                    "SELECT 1 FROM app.calls WHERE id=%s AND state='answered'", (call_id,)
-                ).fetchone()
+            # At most one database check every few seconds: each step of a turn asked, and
+            # every connect to the hosted database adds its own delay to the reply.
+            if time.monotonic() - checked[0] > 5:
+                with self.database.connect() as db:
+                    checked[1] = not db.execute(
+                        "SELECT 1 FROM app.calls WHERE id=%s AND state='answered'", (call_id,)
+                    ).fetchone()
+                checked[0] = time.monotonic()
+            return checked[1]
 
         # Lia is the single door to the notes, as on every other Yggdras path.
         knowledge = LiaForVoice(self.lia, self.notes, (context or {}).get("title") or "this call")
