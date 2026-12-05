@@ -1,5 +1,6 @@
 """End-to-end agent workflow using actual API rules and a synthetic model only."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from yggdress_app.agent_specialists import Budget
 from yggdress_app.agent_tools import ApplicationTools
 from yggdress_app.agent_worker import AgentWorker
 from yggdress_app.application import create_app
+from yggdress_app.database import Database
 from yggdress_app.notes_proxy import NotesProxy
 
 CATALOG = {
@@ -494,3 +496,82 @@ def test_saving_a_conversation_to_the_brain_is_a_card_until_approved(signed_in):
     )  # fmt: skip
     assert result.status_code == 200, result.text
     assert note["slug"] in brain.notes  # written through the Brain's checked create
+
+
+SKILL = {"name": "invented-walk", "area": "01-health", "description": "Plan an invented walk.",
+         "cadence": "scheduled", "schedule": "sun 10:00", "input": "route",
+         "body": "1. Ask for the route.\n2. Read the calendar."}  # fmt: skip
+
+
+def resolve(client, review, decision="accept"):
+    return client.post("/v1/application/agents/reviews/resolve",
+                       json={"key": str(uuid4()), "id": review["id"],
+                             "version": review["version"], "decision": decision})  # fmt: skip
+
+
+@pytest.fixture
+def no_user_skills(postgres):
+    def clear():
+        with Database(postgres["admin"]).connect() as db:
+            db.execute("DELETE FROM app.user_skills")
+
+    clear()
+    yield
+    clear()
+
+
+def test_a_skill_of_his_own_is_a_card_until_approved(signed_in, no_user_skills):
+    """Phase 2 (2026-12-05): skill-creator drafts a skill; it is a row only once approved,
+    and a name already taken is refused instead of replaced."""
+    client, _app, worker, _model, _brain = fixture(
+        signed_in, tool("propose_skill", SKILL), text("I drafted your skill."),
+        tool("propose_skill", SKILL), text("Drafted it again."),
+    )  # fmt: skip
+    send(client, agent="yggdras")
+    assert worker.tick()
+    review = client.get("/v1/application/agents/reviews").json()["reviews"][0]
+    assert review["payload"]["operation"] == "skill.create"
+    assert review["payload"]["data"]["name"] == "invented-walk"
+    assert "invented-walk" not in {s["name"] for s in client.get("/v1/yggdras/skills").json()}
+    assert resolve(client, review).status_code == 200
+    listed = {s["name"]: s for s in client.get("/v1/yggdras/skills").json()}
+    assert listed["invented-walk"]["source"] == "user"
+    assert listed["invented-walk"]["schedule"] == "sun 10:00"
+    send(client, agent="yggdras")
+    assert worker.tick()
+    again = client.get("/v1/application/agents/reviews").json()["reviews"][0]
+    assert resolve(client, again).status_code == 409
+
+
+@pytest.mark.parametrize("name", ["send-email", "Bad Name"])
+def test_a_drafted_skill_cannot_take_a_built_in_name_or_a_bad_one(signed_in, name):
+    client, _app, worker, model, _brain = fixture(
+        signed_in, tool("propose_skill", {**SKILL, "name": name}), text("Could not draft it.")
+    )
+    send(client, agent="yggdras")
+    assert worker.tick()
+    assert client.get("/v1/application/agents/reviews").json()["reviews"] == []
+    assert model.calls[1][1][-1]["content"][0]["is_error"]
+
+
+def test_a_chosen_skill_reaches_yggdras_before_anything_else(signed_in, no_user_skills):
+    client, _app, worker, model, _brain = fixture(signed_in, text("Here is your brief."))
+    thread = command(client, "conversation.route", {"agent_id": "yggdras", "model_id": "default"},
+                     conversation(client))["conversation"]  # fmt: skip
+    sent = command(client, "message.send", {"content": "Brief me", "deliver": True,
+                                            "skill": "morning-brief"}, thread)  # fmt: skip
+    assert sent["message"]["skill"] == "morning-brief"
+    assert worker.tick()
+    request = json.loads(model.calls[0][1][0]["content"])
+    assert request["chosen_skill"]["name"] == "morning-brief"
+    assert "FIRST CALL" in request["chosen_skill"]["instructions"]
+    command(client, "message.send", {"content": "x", "skill": "no-such-skill"}, thread,
+            status=422)  # fmt: skip
+
+
+def test_a_message_without_a_skill_is_unchanged(signed_in):
+    client, _app, worker, model, _brain = fixture(signed_in, text("Hello."))
+    sent = send(client, agent="yggdras")
+    assert sent["message"]["skill"] is None
+    assert worker.tick()
+    assert "chosen_skill" not in json.loads(model.calls[0][1][0]["content"])
