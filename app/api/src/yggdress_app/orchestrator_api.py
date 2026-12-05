@@ -33,7 +33,7 @@ from .agent_orchestrator import Yggdras
 from .agent_tools import Proposal
 from .orchestration import Checker, intake
 from .orchestration_host import Host
-from .skill_registry import registry
+from .skill_registry import merge, registry, revisions, user_rows
 from .tool_gate import Toolbelt, default_registry
 
 CARD_TTL = timedelta(minutes=30)
@@ -224,24 +224,16 @@ class Yggdrass:
         run_id = uuid.uuid4()
         model = model or self.model
         request = intake(source, payload)
+        with self.database.connect() as db:  # approved skill improvements (migration 052)
+            skills = self.skills.with_revisions(revisions(db))
+        on_card = (lambda card: self._card(session, card, emit)) if hold_cards else None
         handlers = {
             **self.catalog.handlers(),
             **self.app_reads(),
             "search_brain": self.search_brain,
         }
-        on_card = (lambda card: self._card(session, card, emit)) if hold_cards else None
-        host = Host(self.skills, self.registry, handlers=handlers, on_card=on_card,
-                    lessons=self.lessons)  # fmt: skip
-        ygg = Yggdras(model, host, _Lia(self.notes))
-        steps = ygg.handle(request, skills=self.skills,
-                           belt_for=lambda: Toolbelt(self.registry, self.skills),
-                           checker=Checker(self.sensitive()))  # fmt: skip
         emit({"stage": "intake", "source": source})
-        error = ""
-        try:
-            out = drive(steps, model, host, _Lia(self.notes))
-        except Exception as exc:  # noqa: BLE001 - the user sees a plain message, never a trace
-            out, error = None, str(exc)[:500] or "Yggdras could not finish this request."
+        out, error, host = self.attempt(request, skills, model, handlers, on_card=on_card)
         record = host.runs[0] if host.runs else {}
         usage = record.get("usage", [])
         with self.database.connect() as db:
@@ -257,6 +249,19 @@ class Yggdrass:
         for card in host.cards:
             card["run_id"] = str(run_id)
         return out, error, run_id
+
+    def attempt(self, request, skills, model, handlers, on_card=None):
+        """One pass through the pipeline; records nothing. Without *on_card* (the skill probe)
+        a card is only collected on the host: never shown, never executed."""
+        host = Host(skills, self.registry, handlers=handlers, on_card=on_card,
+                    lessons=self.lessons)  # fmt: skip
+        steps = Yggdras(model, host, _Lia(self.notes)).handle(
+            request, skills=skills, belt_for=lambda: Toolbelt(self.registry, skills),
+            checker=Checker(self.sensitive()))  # fmt: skip
+        try:
+            return drive(steps, model, host, _Lia(self.notes)), "", host
+        except Exception as exc:  # noqa: BLE001 - the user sees a plain message, never a trace
+            return None, str(exc)[:500] or "Yggdras could not finish this request.", host
 
     def _card(self, session: str, card: dict, emit) -> dict:
         if card["tool"] == "propose_brain_change":  # the preview comes from the brain API
@@ -566,20 +571,35 @@ def yggdras_routers(state: Yggdrass, session) -> list[APIRouter]:
 
     @r.get("/skills")
     def skills(_=authenticated):
-        """The skill catalog: frontmatter only, the same cards Yggdras sees before loading."""
-        return [{"name": c.name, "description": c.description, "domains": list(c.domains)}
-                for _n, c in sorted(state.skills.cards.items())]  # fmt: skip
+        """The skill catalog: frontmatter only, the same cards Yggdras sees before loading,
+        with the user skills Manoj approved (a file name wins on a clash)."""
+        with state.database.connect() as db:
+            rows = user_rows(db)
+        return [c.view() for _n, c in sorted(merge(state.skills.cards, rows).items())]
+
+    @r.post("/skills/improve")
+    def improve_skills(_=authenticated):
+        """Run a skill-improvement cycle now (the weekly one runs by itself). Paid steps stay
+        within the week's $0.50; every change it finds waits on a card for Manoj."""
+        from .skill_flags import run_cycle
+
+        return run_cycle(state)
 
     @r.get("/skills/{name}")
     def skill(name: str, _=authenticated):
-        """One skill with its instructions. Read-only: skills change through pull requests."""
-        card = state.skills.cards.get(name)
+        """One skill with its instructions. Read-only here: built-in skills change through
+        pull requests, user skills through an approved card."""
+        with state.database.connect() as db:
+            rows, revised = user_rows(db), revisions(db)
+        card = merge(state.skills.cards, rows).get(name)
         if card is None:
             raise HTTPException(404, f"No skill named {name!r}.")
-        # Read the file directly so a person browsing does not count as a task loading it.
-        text = card.path.read_text(encoding="utf-8").split("---", 2)[2].strip()
-        return {"name": card.name, "description": card.description,
-                "domains": list(card.domains), "instructions": text}  # fmt: skip
+        # The reviewed body is read directly, so browsing never counts as a task loading it;
+        # an approved improvement replaces it, and its lessons are the skill's EXPERIENCE.
+        text, lessons = state.skills.with_revisions(revised).current(
+            name, state.skills.reviewed(name, rows)
+        )
+        return {**card.view(), "instructions": text, "experience": lessons}
 
     @r.post("/connectors/{name}")
     def switch(name: str, body: Switch, _=authenticated):

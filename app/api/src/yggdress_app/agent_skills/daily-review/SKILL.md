@@ -2,6 +2,8 @@
 name: daily-review
 description: End-of-day review: what got done, what slipped and why, and tomorrow's first three steps.
 domains: [tasks, calendar]
+area: productivity
+cadence: on-demand
 ---
 
 Read today's calendar and today's task changes (completed, started, slipped). Then report in

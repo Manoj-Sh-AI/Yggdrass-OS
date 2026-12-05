@@ -2,6 +2,8 @@
 name: calendar-precision
 description: Distinguish appointments, calendar dates and availability precisely.
 domains: [calendar]
+area: productivity
+cadence: on-demand
 ---
 
 Read existing calendar records in the relevant bounded interval before proposing

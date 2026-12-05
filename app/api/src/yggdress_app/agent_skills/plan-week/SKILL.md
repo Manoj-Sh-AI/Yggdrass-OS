@@ -2,6 +2,8 @@
 name: plan-week
 description: Plan the coming week around fixed goals, adapting execution (push, split, pause, stack routines) while protecting essentials.
 domains: [tasks, calendar]
+area: productivity
+cadence: on-demand
 ---
 
 Goal: a week plan Manoj can actually execute. Goals are fixed; how and when they get done adapts.

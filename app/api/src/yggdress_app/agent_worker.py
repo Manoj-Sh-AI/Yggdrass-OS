@@ -17,6 +17,7 @@ from .agent_specialists import AgentResult, Budget, Specialist
 from .connections import verified_note
 from .handoffs import NoteHandoff
 from .notes_proxy import NotesError
+from .skill_registry import registry, revisions, user_rows
 
 
 class RecordedModel:
@@ -274,9 +275,17 @@ class AgentWorker:
                 "SELECT p.state,p.payload->>'operation' AS operation,p.payload->'data' AS proposed FROM app.agent_proposals p JOIN app.agent_runs a ON a.id=p.run_id JOIN app.chat_requests r ON r.id=a.chat_request_id WHERE r.conversation_id=%s AND p.state IN ('accepted','dismissed') ORDER BY p.resolved_at DESC,p.id DESC LIMIT 6",
                 (context["request"]["conversation_id"],),
             ).fetchall()
+            # The skill Manoj picked for this message (Phase 2), loaded before anything else.
+            # With its approved improvements and lessons (migration 052).
+            chosen = (
+                registry()
+                .with_revisions(revisions(db) if current.get("skill") else {})
+                .chosen(current.get("skill"), user_rows(db) if current.get("skill") else [])
+            )
         request = json.dumps(
             {
                 "current_message": current["content"],
+                **({"chosen_skill": chosen} if chosen else {}),
                 "recent_conversation": history,
                 "recent_application_decisions": decisions,
                 "server_time_utc": datetime.now(UTC).isoformat(),
