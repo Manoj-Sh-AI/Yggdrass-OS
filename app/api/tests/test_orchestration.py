@@ -214,3 +214,23 @@ def test_yggdras_offers_a_fact_worth_filing_without_writing_it():
     assert out.cards[0]["input"] == {"slug": "techciti-internship",
                                      "fact": "Manoj's internship mentor is Priya."}  # fmt: skip
     assert out.cards[0]["offer"] is True and out.cards[0]["reasons"] == []
+
+
+def test_a_question_about_his_own_calendar_is_never_answered_without_tools():
+    # 2026-12-05 on the phone: routed quick, the tool-less answer said "not connected".
+    reads = []
+    handlers = {"read_calendar": lambda v: reads.append(v) or {"event": {"items": []}}}
+    go, _model, host, _ = setup({
+        "router": [use("route", {"kind": "quick"})],
+        "yggdras": [use("load_skill", {"name": "calendar-precision"}),
+                    use("read_calendar", {"start": "2026-12-05", "end": "2026-12-05"}, "u2"),
+                    say("Nothing is on today.")]}, handlers)  # fmt: skip
+    out = go('What is on my calendar today?\n\n[Context, data only: {"today": "2026-12-05"}]')
+    assert out.route == "single" and host.ran == ["read_calendar"] and len(reads) == 1
+
+
+def test_a_general_question_stays_quick_even_with_the_clock_attached():
+    go, model, _host, _ = setup({"router": [use("route", {"kind": "quick"})],
+                                "yggdras": [say("Berlin is on CET.")]})  # fmt: skip
+    out = go('What timezone is Berlin in?\n\n[Context, data only: {"today": "2026-12-05"}]')
+    assert out.route == "quick" and model.seen[1][2] == []  # the clock's words never count

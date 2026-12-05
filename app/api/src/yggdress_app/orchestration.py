@@ -13,6 +13,7 @@ per step, and only steps that need it get the stronger model.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -89,12 +90,28 @@ ROUTE_TOOL = {
 }
 ROUTER_SYSTEM = (
     "Classify Manoj's request for Yggdras, his manager. Call `route` once.\n"
-    "quick: answerable from general knowledge or the conversation; no tool, no personal data.\n"
+    "quick: answerable from general knowledge or the conversation; no tool, no personal data. "
+    "Never quick when it asks about his own calendar, schedule, tasks, notes or plans.\n"
     "single: one action with one tool (one lookup in his notes, tasks or calendar, or one "
     "change to propose).\n"
     "multi: needs several steps or agents (plan a week, triage the inbox, review the day, "
     "anything that combines notes, tasks, calendar or email)."
 )
+
+
+# His own data needs a tool: a request that names it is never answered tool-less
+# (2026-12-05 on the phone: "What is on my calendar today?" was routed quick, and with no
+# tool the model said the calendar was "not connected"). Free code, not a model call.
+PERSONAL = re.compile(
+    r"\b(calendar|schedule|agenda|appointments?|meetings?|events?|tasks?|to-?dos?|"
+    r"deadlines?|remind(?:ers?)?|routines?|plans?|notes?|brain|journal|due|overdue|busy)\b",
+    re.IGNORECASE,
+)
+
+
+def own_words(text: str) -> str:
+    """The request without the clock block the phone appends as data."""
+    return text.split("\n\n[Context, data only:", 1)[0]
 
 
 def route(request: Request):
@@ -104,6 +121,8 @@ def route(request: Request):
     for block in reply.content:
         if block.get("type") == "tool_use" and block.get("name") == "route":
             kind = (block.get("input") or {}).get("kind")
+            if kind == "quick" and PERSONAL.search(own_words(request.text)):
+                return "single", reply
             if kind in ROUTES:
                 return kind, reply
     return "multi", reply  # unclear: the planner, which is the careful path
