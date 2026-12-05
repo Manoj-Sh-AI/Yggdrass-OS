@@ -243,6 +243,9 @@ class RoutineScheduler:
         self.anchor_handler = anchor_handler
         self.stopped = Event()
         self.thread = None
+        # Weekly work outside the routines (skill_flags.weekly): started once per ISO week in
+        # its own thread, so a slow cycle never delays a routine. Its key makes it run once.
+        self.weekly, self.week = None, None
 
     def start(self):
         self.thread = Thread(target=self.loop, daemon=True, name="yggdras-daily-routines")
@@ -328,10 +331,19 @@ class RoutineScheduler:
                     (key,),
                 )
 
+    def start_weekly(self):
+        now = self.now()
+        week = tuple(now.isocalendar()[:2])
+        if self.weekly is None or week == self.week:
+            return
+        self.week = week
+        Thread(target=self.weekly, args=(now,), daemon=True, name="yggdras-weekly").start()
+
     def tick(self):
         from .daily_routine_api import sweep_blocks
         from .routine_delivery import drain_android_notices, drain_notices
 
+        self.start_weekly()
         with self.database.connect() as db:
             if not self.enabled(db):
                 return
