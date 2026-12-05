@@ -18,8 +18,15 @@ import { Markdown } from "./markdown";
 import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
-import { api } from "./api";
+import { api, request } from "./api";
 import { Reviews } from "./reviews";
+import {
+  type Skill,
+  SlashList,
+  skillTitle,
+  slashMatches,
+  useSkillPick,
+} from "./skill-picker";
 import {
   Button,
   ErrorText,
@@ -66,6 +73,23 @@ export function Chat({
   const [route, setRoute] = useState(false);
   const [editing, setEditing] = useState<Message | null>(null);
   const [editText, setEditText] = useState("");
+  // The skill for the next message: "/" in the composer, or a tap on the Skills page.
+  const [skill, setSkill] = useState<Skill | null>(null);
+  const [skills, setSkills] = useState<Skill[] | null>(null);
+  const slash = draft.startsWith("/");
+  useEffect(() => {
+    if (!slash || skills) return;
+    request<Skill[]>("yggdras/skills")
+      .then(setSkills)
+      .catch(() => setSkills([]));
+  }, [slash, skills]);
+  const matches = skills ? slashMatches(draft, skills) : null;
+  function choose(value: Skill) {
+    setSkill(value);
+    // A skill with no input can be sent as it is; one with an input asks for it.
+    setDraft(value.input ? "" : skillTitle(value.name));
+  }
+  useSkillPick(choose);
   const selected = useRef<string | null>(null);
   const visible = useRef(active);
   visible.current = active;
@@ -209,9 +233,11 @@ export function Chat({
         content: draft,
         attachment_ids: files.map((f) => f.id),
         deliver: !!ready,
+        ...(skill ? { skill: skill.name } : {}),
       },
       target.id,
     );
+    setSkill(null);
     setDraft("");
     drafts.current.delete(target.id);
     setFiles([]);
@@ -473,6 +499,22 @@ export function Chat({
             />
           </View>
         ))}
+        {matches && <SlashList matches={matches} onPick={choose} />}
+        {skill && (
+          <View style={styles.row}>
+            <Text style={[styles.subtitle, { flex: 1 }]}>
+              Using {skillTitle(skill.name)}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove skill"
+              onPress={() => setSkill(null)}
+              hitSlop={8}
+            >
+              <Feather name="x" size={18} color={colors.muted} />
+            </Pressable>
+          </View>
+        )}
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
           <Pressable
             accessibilityRole="button"
@@ -493,7 +535,13 @@ export function Chat({
           </Pressable>
           <TextInput
             accessibilityLabel="Message"
-            placeholder={conversation ? "Message" : "Ask Yggdras anything"}
+            placeholder={
+              skill?.input
+                ? `Your ${skill.input}`
+                : conversation
+                  ? "Message"
+                  : "Ask Yggdras anything"
+            }
             placeholderTextColor={colors.faint}
             value={draft}
             onChangeText={setDraft}
