@@ -16,6 +16,7 @@ const KIND: Record<
   { icon: keyof typeof Feather.glyphMap; label: string }
 > = {
   "note.create": { icon: "book-open", label: "Save to your second brain" },
+  "skill.create": { icon: "zap", label: "Add a skill of your own" },
   "task.create": { icon: "check-circle", label: "New task" },
   "task.update": { icon: "edit-3", label: "Change task" },
   "task.execute": { icon: "check-circle", label: "Update task progress" },
@@ -40,6 +41,15 @@ export function describe(review: Review, timezone: string) {
     const summary =
       /## Summary\n\n([\s\S]*?)\n\n## /.exec(body)?.[1]?.trim() || "";
     return { title: name, detail: summary.slice(0, 220) };
+  }
+  if (operation === "skill.create") {
+    const name = String(data.name || "").replace(/-/g, " ");
+    const when =
+      data.cadence === "scheduled" ? `Scheduled · ${data.schedule}` : "On demand";
+    return {
+      title: name.charAt(0).toUpperCase() + name.slice(1) || "New skill",
+      detail: `${String(data.description || "")} (${when})`,
+    };
   }
   const current = review.current || {};
   const title = String(data.title || current.title || "Untitled");
