@@ -270,7 +270,79 @@ def schema_statements(text):
             current = []
     if current:
         statements.append("\n".join(current))
-    return "\n".join(sorted(statements))
+    return "\n".join(sorted(flat_checks(s) for s in statements))
+
+
+CHECK = "CHECK ("
+BOOL_SEP = re.compile(r"( AND | OR )")
+
+
+def flat_checks(statement: str) -> str:
+    """Every CHECK (...) with nested AND/OR chains flattened. A check written as
+    `a BETWEEN 1 AND 3 AND b` prints as `((x AND y) AND z)`, and a restore re-parses it into
+    the flat `(x AND y AND z)`: the same rule, so the schema check must see the same text
+    (2026-12-05: migrations 051/052 made every verification restore refuse the backup).
+    Only grouping that AND/OR associativity makes redundant is removed; text in quotes is
+    untouched. Anything that does not parse is returned as it was."""
+    out, at = [], 0
+    while (start := statement.find(CHECK, at)) != -1:
+        group = start + len(CHECK) - 1
+        try:
+            items, end = _group(statement, group)
+        except IndexError:
+            break
+        out.append(statement[at:group] + "(" + _flat(items)[0] + ")")
+        at = end
+    return "".join(out) + statement[at:]
+
+
+def _group(text: str, i: int) -> tuple[list, int]:
+    """The parenthesised group opening at text[i]: strings and nested groups, quote-aware."""
+    items, buffer, i = [], "", i + 1
+    while True:
+        c = text[i]
+        if c == "'":  # a literal, with '' as its escaped quote
+            end = i + 1
+            while text[end] != "'" or text[end + 1 : end + 2] == "'":
+                end += 2 if text[end] == "'" else 1
+            buffer, i = buffer + text[i : end + 1], end + 1
+        elif c == "(":
+            if buffer:
+                items.append(buffer)
+            child, i = _group(text, i)
+            items.append(child)
+            buffer = ""
+        elif c == ")":
+            if buffer:
+                items.append(buffer)
+            return items, i + 1
+        else:
+            buffer, i = buffer + c, i + 1
+
+
+def _flat(items: list) -> tuple[str, str | None]:
+    """(text inside the group, its one boolean operator or None). An operand that is only a
+    group chained with the same operator is spliced in without its parentheses."""
+    operands, seps = [[]], []
+    for item in items:
+        if isinstance(item, str):
+            for k, piece in enumerate(BOOL_SEP.split(item)):
+                if k % 2:
+                    seps.append(piece)
+                    operands.append([])
+                elif piece:
+                    operands[-1].append(piece)
+        else:
+            operands[-1].append(_flat(item))
+    op = seps[0].strip() if seps and len(set(seps)) == 1 else None
+    texts = []
+    for operand in operands:
+        if op and len(operand) == 1 and isinstance(operand[0], tuple) and operand[0][1] == op:
+            texts.append(operand[0][0])
+        else:
+            texts.append("".join(p if isinstance(p, str) else f"({p[0]})" for p in operand))
+    joined = texts[0] + "".join(s + t for s, t in zip(seps, texts[1:], strict=True))
+    return joined, op
 
 
 def server_options(port: int) -> str:
