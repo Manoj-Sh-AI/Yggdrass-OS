@@ -1,5 +1,7 @@
 export type Task = {
   id: string;
+  /** Set when the task is one day of a routine (the routine's id). */
+  template_id?: string | null;
   title: string;
   objective: string;
   description: string;
