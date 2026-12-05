@@ -56,6 +56,58 @@ it("describes a note by its title and summary, an event by its title and time", 
   });
 });
 
+it("describes a proposed skill by its name, description and cadence", () => {
+  const skill = {
+    ...note,
+    id: "p-skill",
+    payload: {
+      operation: "skill.create",
+      explanation: "Add your skill.",
+      data: {
+        name: "sunday-review",
+        description: "Review the invented week.",
+        cadence: "scheduled",
+        schedule: "sun 10:00",
+      },
+    },
+  };
+  expect(describeReview(skill, "Europe/Berlin")).toEqual({
+    title: "Sunday review",
+    detail: "Review the invented week. (Scheduled · sun 10:00)",
+  });
+});
+
+const improve = {
+  ...note,
+  id: "p-improve",
+  conversation_id: null,
+  payload: {
+    operation: "skill.improve",
+    explanation: "Improve “plan-week”: replayed 3 flagged runs.",
+    data: {
+      skill: "plan-week",
+      lesson: "Ask which week before planning it.",
+      body: "Invented instructions.",
+    },
+  },
+};
+
+it("describes a skill improvement by the skill and its lesson, in any chat", async () => {
+  expect(describeReview(improve, "Europe/Berlin")).toEqual({
+    title: "Plan week",
+    detail: "Ask which week before planning it.",
+  });
+  (api.reviews as jest.Mock).mockResolvedValue({ reviews: [improve, other] });
+  render(<ReviewCards conversationId="c-1" />);
+  expect(await screen.findByText("Improve a skill")).toBeTruthy();
+  expect(screen.getByText("Ask which week before planning it.")).toBeTruthy();
+  expect(screen.queryByText("Swim")).toBeNull(); // c-2's card stays in c-2
+  fireEvent.press(screen.getByText("Do it"));
+  await waitFor(() =>
+    expect(api.resolve).toHaveBeenCalledWith("p-improve", 1, "accept"),
+  );
+});
+
 it("shows only this chat's cards; a note says Push to second brain / Delete, a change Do it / Cancel", async () => {
   (api.reviews as jest.Mock).mockResolvedValue({
     reviews: [note, event, other],

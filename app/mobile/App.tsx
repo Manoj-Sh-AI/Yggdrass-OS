@@ -302,7 +302,9 @@ function Application() {
               )}
               {value === "calls" && <Calls />}
               {value === "connectors" && <Connectors active={tab === value} />}
-              {value === "skills" && <Skills active={tab === value} />}
+              {value === "skills" && (
+                <Skills active={tab === value} onUse={() => open("chat")} />
+              )}
               {(value === "notes" || value === "graph") && (
                 <Embedded view={value} active={tab === value} />
               )}

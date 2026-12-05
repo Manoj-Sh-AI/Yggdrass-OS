@@ -16,6 +16,8 @@ const KIND: Record<
   { icon: keyof typeof Feather.glyphMap; label: string }
 > = {
   "note.create": { icon: "book-open", label: "Save to your second brain" },
+  "skill.create": { icon: "zap", label: "Add a skill of your own" },
+  "skill.improve": { icon: "trending-up", label: "Improve a skill" },
   "task.create": { icon: "check-circle", label: "New task" },
   "task.update": { icon: "edit-3", label: "Change task" },
   "task.execute": { icon: "check-circle", label: "Update task progress" },
@@ -41,6 +43,23 @@ export function describe(review: Review, timezone: string) {
       /## Summary\n\n([\s\S]*?)\n\n## /.exec(body)?.[1]?.trim() || "";
     return { title: name, detail: summary.slice(0, 220) };
   }
+  if (operation === "skill.create") {
+    const name = String(data.name || "").replace(/-/g, " ");
+    const when =
+      data.cadence === "scheduled" ? `Scheduled · ${data.schedule}` : "On demand";
+    return {
+      title: name.charAt(0).toUpperCase() + name.slice(1) || "New skill",
+      detail: `${String(data.description || "")} (${when})`,
+    };
+  }
+  if (operation === "skill.improve") {
+    // The weekly improvement cycle: the skill, and the one-line lesson Manoj approves.
+    const name = String(data.skill || "").replace(/-/g, " ");
+    return {
+      title: name.charAt(0).toUpperCase() + name.slice(1) || "A skill",
+      detail: String(data.lesson || ""),
+    };
+  }
   const current = review.current || {};
   const title = String(data.title || current.title || "Untitled");
   const start = (data.start || current.starts_at) as string | undefined;
@@ -65,7 +84,13 @@ export function ReviewCards({ conversationId }: { conversationId: string }) {
         .reviews()
         .then(({ reviews: all }) =>
           setReviews(
-            all.filter((r) => (r as Review).conversation_id === conversationId),
+            all.filter(
+              (r) =>
+                (r as Review).conversation_id === conversationId ||
+                // An improvement comes from the weekly cycle, not a chat: any chat shows it.
+                (!(r as Review).conversation_id &&
+                  r.payload.operation === "skill.improve"),
+            ),
           ),
         )
         .catch(() => {}),

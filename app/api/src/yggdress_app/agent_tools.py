@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from psycopg import sql
+from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
 from .planning import LOCK, command_result, history, refresh_reminders, update
@@ -24,6 +25,54 @@ class NoteDraft(Model):
         if not self.text.startswith("---\n") or f"slug: {self.slug}" not in self.text:
             raise ValueError("A note needs the note template's frontmatter with its slug.")
         return self
+
+
+class SkillDraft(Model):
+    """A user skill Yggdras drafted with skill-creator (Manoj, 2026-12-05). It becomes a row
+    in app.user_skills only when he approves the card; it unlocks no tools."""
+
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    area: str = Field(max_length=80)
+    description: str = Field(min_length=1, max_length=300)
+    cadence: Literal["on-demand", "scheduled"] = "on-demand"
+    schedule: str | None = Field(default=None, max_length=60)
+    input: str | None = Field(default=None, max_length=120)
+    body: str = Field(min_length=1, max_length=20000)
+
+    @model_validator(mode="after")
+    def rules(self):
+        from .skill_registry import SkillError, card, registry
+
+        try:
+            card(self.model_dump(), None, "user")  # the scanner's own rules
+        except SkillError as exc:
+            raise ValueError(str(exc)) from None
+        if self.name in registry().cards:
+            raise ValueError(f"'{self.name}' is a built-in skill; choose another name.")
+        return self
+
+
+class SkillImprovement(Model):
+    """A small change to one skill's instructions from the weekly improvement cycle
+    (rationale/decisions/20261205-skill-improvement-loop.md). It becomes a row in
+    app.skill_revisions only when Manoj approves the card."""
+
+    skill: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    body: str = Field(min_length=1, max_length=20000)
+    lesson: str = Field(min_length=1, max_length=200, pattern=r"^[^\n]+$")
+    source_sha: str = Field(pattern=r"^[0-9a-f]{64}$")  # the reviewed body it started from
+    evidence: dict = Field(default_factory=dict)  # run ids, diff, comparison, cost
+
+
+SKILL_TOOL = {
+    "name": "propose_skill",
+    "description": (
+        "Only with the skill-creator skill, when Manoj asks to turn a routine into a skill: "
+        "draft ONE skill of his own. It is shown to him as a card and saved only if he "
+        "approves. It gives instructions only and unlocks no tools."
+    ),
+    "input_schema": SkillDraft.model_json_schema(),
+}
 
 
 class Proposal(Model):
@@ -45,6 +94,8 @@ class Proposal(Model):
         "block.update",
         "block.remove",
         "note.create",
+        "skill.create",
+        "skill.improve",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
@@ -57,6 +108,13 @@ class Proposal(Model):
             # A brain note Yggdras drafted (Manoj, 2026-11-29: "save this conversation to my
             # brain"); it is written only when he presses Push to second brain.
             NoteDraft.model_validate(self.data)
+            if self.id is not None or self.version is not None:
+                raise ValueError("Creation cannot identify an existing item.")
+            return self
+        if self.operation in ("skill.create", "skill.improve"):
+            (SkillDraft if self.operation == "skill.create" else SkillImprovement).model_validate(
+                self.data
+            )
             if self.id is not None or self.version is not None:
                 raise ValueError("Creation cannot identify an existing item.")
             return self
@@ -324,6 +382,28 @@ class ApplicationTools:
             out = self.notes.create("agent-proposals", proposal.data["text"], proposal.data["slug"])
             note = (out or {}).get("note") or {}
             return {"note": proposal.data["slug"], "title": note.get("title", "")}
+        if proposal.operation == "skill.create":
+            # Add-only (migration 051): a name already taken is refused, never replaced.
+            skill = SkillDraft.model_validate(proposal.data)
+            added = db.execute(
+                "INSERT INTO app.user_skills(name,area,description,cadence,schedule,input,body) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (name) DO NOTHING RETURNING name",
+                (skill.name, skill.area, skill.description, skill.cadence, skill.schedule,
+                 skill.input, skill.body),
+            ).fetchone()  # fmt: skip
+            if not added:
+                raise HTTPException(409, f"You already have a skill named {skill.name!r}.")
+            return {"skill": skill.name}
+        if proposal.operation == "skill.improve":
+            # Add-only (migration 052): the newest revision is the skill's body from now on.
+            change = SkillImprovement.model_validate(proposal.data)
+            db.execute(
+                "INSERT INTO app.skill_revisions(skill,body,lesson,evidence) VALUES (%s,%s,%s,%s)",
+                (change.skill, change.body, change.lesson,
+                 Jsonb({**change.evidence, "source_sha": change.source_sha,
+                        "proposal": str(key)})),
+            )  # fmt: skip
+            return {"skill": change.skill, "lesson": change.lesson}
         db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         current = self.inspect(proposal, db)
         values = {"key": key, "id": proposal.id, "version": proposal.version, "data": proposal.data}
@@ -348,6 +428,8 @@ class ApplicationTools:
 
 
 def allowed(agent, proposal):
-    if (agent == "tasks") != proposal.operation.startswith("task."):
+    if (agent == "tasks") != proposal.operation.startswith("task.") or (
+        proposal.operation.startswith("skill.")  # skills come from skill-creator or the cycle
+    ):
         raise ValueError("The proposed operation is outside this specialist's domain.")
     return proposal
