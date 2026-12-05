@@ -38,6 +38,14 @@ export const color = {
   scrim: "rgba(0, 0, 0, 0.66)", // --scrim
 } as const;
 
+/** Item kinds (tokens.css --kind-*; Manoj, 2026-12-05): Okabe-Ito, colour-blind safe. Tasks
+ * stay neutral. Always paired with a kind icon or word. */
+export const kind = {
+  event: "#56b4e9", // --kind-event
+  routine: "#009e73", // --kind-routine
+  call: "#cc79a7", // --kind-call
+} as const;
+
 /** Radii (tokens.css --radius-*). */
 export const radius = { xs: 4, sm: 6, md: 8, lg: 10, xl: 12, full: 9999 } as const;
 
