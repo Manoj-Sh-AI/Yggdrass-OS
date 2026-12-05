@@ -122,8 +122,10 @@ def week_start(now: datetime) -> datetime:
 
 def run_cycle(state, *, now: datetime | None = None, key: str | None = None,
               improve: Callable | None = None) -> dict:  # fmt: skip
-    """One cycle: flag, then (when *improve* is given) propose for each candidate within the
-    budget. With *key* (the weekly one) a cycle runs at most once per key."""
+    """One cycle: flag, then propose for each candidate within the budget (skill_improve.py,
+    or *improve* in tests). With *key* (the weekly one) a cycle runs at most once per key."""
+    if improve is None:
+        from .skill_improve import improve
     now = now or datetime.now(UTC)
     cycle = uuid.uuid4()
     with state.database.connect() as db:
@@ -150,7 +152,7 @@ def run_cycle(state, *, now: datetime | None = None, key: str | None = None,
     budget = Budget(CAP_USD, float(before), on_charge=record)
     proposals, problem = [], ""
     try:
-        for skill in found["candidates"] if improve else []:
+        for skill in found["candidates"]:
             if not budget.allows(0.0):
                 break
             proposals.append(improve(state, skill, found["flagged"][skill], budget, cycle))

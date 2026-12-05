@@ -221,20 +221,10 @@ class Yggdrass:
         request = intake(source, payload)
         with self.database.connect() as db:  # approved skill improvements (migration 052)
             skills = self.skills.with_revisions(revisions(db))
-        handlers = {**self.catalog.handlers(), "search_brain": self.search_brain}
-        host = Host(skills, self.registry, handlers=handlers,
-                    on_card=lambda card: self._card(session, card, emit),
-                    lessons=self.lessons)  # fmt: skip
-        ygg = Yggdras(self.model, host, _Lia(self.notes))
-        steps = ygg.handle(request, skills=skills,
-                           belt_for=lambda: Toolbelt(self.registry, skills),
-                           checker=Checker(self.sensitive()))  # fmt: skip
         emit({"stage": "intake", "source": source})
-        error = ""
-        try:
-            out = drive(steps, self.model, host, _Lia(self.notes))
-        except Exception as exc:  # noqa: BLE001 - the user sees a plain message, never a trace
-            out, error = None, str(exc)[:500] or "Yggdras could not finish this request."
+        out, error, host = self.attempt(
+            request, skills, self.model, {**self.catalog.handlers(), "search_brain": self.search_brain},
+            on_card=lambda card: self._card(session, card, emit))  # fmt: skip
         record = host.runs[0] if host.runs else {}
         usage = record.get("usage", [])
         with self.database.connect() as db:
@@ -250,6 +240,19 @@ class Yggdrass:
         for card in host.cards:
             card["run_id"] = str(run_id)
         return out, error, run_id
+
+    def attempt(self, request, skills, model, handlers, on_card=None):
+        """One pass through the pipeline; records nothing. Without *on_card* (the skill probe)
+        a card is only collected on the host: never shown, never executed."""
+        host = Host(skills, self.registry, handlers=handlers, on_card=on_card,
+                    lessons=self.lessons)  # fmt: skip
+        steps = Yggdras(model, host, _Lia(self.notes)).handle(
+            request, skills=skills, belt_for=lambda: Toolbelt(self.registry, skills),
+            checker=Checker(self.sensitive()))  # fmt: skip
+        try:
+            return drive(steps, model, host, _Lia(self.notes)), "", host
+        except Exception as exc:  # noqa: BLE001 - the user sees a plain message, never a trace
+            return None, str(exc)[:500] or "Yggdras could not finish this request.", host
 
     def _card(self, session: str, card: dict, emit) -> dict:
         if card["tool"] == "propose_brain_change":  # the preview comes from the brain API
