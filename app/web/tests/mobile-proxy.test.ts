@@ -73,6 +73,35 @@ describe("call screen buttons", () => {
   });
 });
 
+describe("activity page", () => {
+  // 2026-12-06 on the phone: Activity showed "Unknown application endpoint."
+  it("forwards the activity read with its query to the application API", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const path = ["activity"];
+    const req = new NextRequest(
+      `${origin}/api/backend/activity?day_start=2026-12-06T00%3A00%3A00%2B01%3A00&days=7`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    const response = await GET(req, { params: Promise.resolve({ path }) });
+    expect(response.status).toBe(200);
+    expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe(
+      "http://127.0.0.1:8912/v1/activity?day_start=2026-12-06T00%3A00%3A00%2B01%3A00&days=7",
+    );
+  });
+  it("still refuses a path below activity", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const path = ["activity", "everything"];
+    const req = new NextRequest(`${origin}/api/backend/activity/everything`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const response = await GET(req, { params: Promise.resolve({ path }) });
+    expect(response.status).toBe(404);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe("mobile application proxy", () => {
   it("forwards a device bearer to the application API, never the Brain service", async () => {
     const fetchMock = vi.fn(
