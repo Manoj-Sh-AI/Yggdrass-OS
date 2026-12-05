@@ -120,6 +120,25 @@ test("a skill opens to show its instructions", async () => {
   render(<Skills active />);
   fireEvent.press(await screen.findByLabelText("Open Send email"));
   expect(await screen.findByText("Tone: short, warm and direct.")).toBeTruthy();
+  expect(screen.queryByText("Experience")).toBeNull();
+});
+
+test("an improved skill shows the lessons Manoj approved as its experience", async () => {
+  mockRequest.mockImplementation(async (path: string) => {
+    if (path === "yggdras/skills") return skills;
+    if (path === "notes/folders") return { folders };
+    if (path === "yggdras/skills/send-email")
+      return {
+        ...skills[0],
+        instructions: "Tone: short.",
+        experience: ["Ask who it is for first."],
+      };
+    return [];
+  });
+  render(<Skills active />);
+  fireEvent.press(await screen.findByLabelText("Open Send email"));
+  expect(await screen.findByText("Experience")).toBeTruthy();
+  expect(screen.getByText("• Ask who it is for first.")).toBeTruthy();
 });
 
 test("skills are grouped by domain: system domains, every folder, then Other", () => {
