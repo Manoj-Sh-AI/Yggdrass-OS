@@ -6,6 +6,12 @@ import {
   groupConnectors,
   unlockedBy,
 } from "../src/catalogs";
+import {
+  cadenceLabel,
+  groupByDomain,
+  slashMatches,
+  useSkillPick,
+} from "../src/skill-picker";
 
 const mockRequest = jest.fn();
 jest.mock("../src/api", () => ({
@@ -34,7 +40,43 @@ const notion = {
   enabled: false,
 };
 const skills = [
-  { name: "send-email", description: "Draft and send.", domains: ["email"] },
+  {
+    name: "send-email",
+    description: "Draft and send.",
+    domains: ["email"],
+    area: "productivity",
+    cadence: "on-demand" as const,
+    source: "file" as const,
+  },
+  {
+    name: "morning-brief",
+    description: "The start of the day.",
+    domains: ["tasks"],
+    area: "productivity",
+    cadence: "scheduled" as const,
+    schedule: "daily first-call",
+    source: "file" as const,
+  },
+  {
+    name: "invented-walk",
+    description: "An invented walk.",
+    domains: [],
+    area: "01-health",
+    cadence: "on-demand" as const,
+    input: "route",
+    source: "user" as const,
+  },
+  {
+    name: "gone-folder",
+    description: "Its folder was removed.",
+    domains: [],
+    area: "29-removed",
+    cadence: "on-demand" as const,
+  },
+];
+const folders = [
+  { code: "01", value: "01-health", name: "Health", notes: 3, own: false },
+  { code: "20", value: "20-invented", name: "Invented", notes: 0, own: true },
 ];
 
 beforeEach(() => {
@@ -42,6 +84,7 @@ beforeEach(() => {
   mockRequest.mockImplementation(async (path: string) => {
     if (path === "yggdras/connectors") return [notion, gmail];
     if (path === "yggdras/skills") return skills;
+    if (path === "notes/folders") return { folders };
     if (path === "yggdras/skills/send-email")
       return { ...skills[0], instructions: "Tone: short, warm and direct." };
     throw new Error(`unexpected ${path}`);
@@ -77,4 +120,43 @@ test("a skill opens to show its instructions", async () => {
   render(<Skills active />);
   fireEvent.press(await screen.findByLabelText("Open Send email"));
   expect(await screen.findByText("Tone: short, warm and direct.")).toBeTruthy();
+});
+
+test("skills are grouped by domain: system domains, every folder, then Other", () => {
+  const groups = groupByDomain(skills, folders);
+  expect(groups.map((g) => [g.domain.name, g.skills.map((s) => s.name)])).toEqual([
+    ["Memory", []],
+    ["Productivity", ["send-email", "morning-brief"]],
+    ["Health", ["invented-walk"]],
+    ["Invented", []],
+    ["Other", ["gone-folder"]],
+  ]);
+  expect(cadenceLabel(skills[1])).toBe("Scheduled · daily first call");
+  expect(cadenceLabel(skills[0])).toBe("On demand");
+  expect(slashMatches("/walk", skills)?.map((s) => s.name)).toEqual([
+    "invented-walk",
+  ]);
+  expect(slashMatches("plain text", skills)).toBeNull();
+});
+
+test("the domain grid shows cadence badges and a tap opens chat with the skill", async () => {
+  const onUse = jest.fn();
+  const picked: string[] = [];
+  const Probe = () => {
+    useSkillPick((s) => picked.push(s.name));
+    return null;
+  };
+  render(
+    <>
+      <Skills active onUse={onUse} />
+      <Probe />
+    </>,
+  );
+  expect(await screen.findByText("Health")).toBeTruthy();
+  expect(screen.getByText("Invented")).toBeTruthy();
+  expect(screen.getByText("Scheduled · daily first call")).toBeTruthy();
+  expect(screen.getByText("yours")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Use Invented walk in chat"));
+  expect(onUse).toHaveBeenCalled();
+  expect(picked).toEqual(["invented-walk"]);
 });

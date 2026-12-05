@@ -4,6 +4,13 @@ import { color, heading, radius, text, weight } from "./tokens";
 import { Image, Pressable, Text, View } from "react-native";
 import { request } from "./api";
 import { APP_LOGOS } from "./app-logos";
+import { folderColor } from "./folder-colors";
+import {
+  CadenceBadge,
+  type Skill,
+  groupByDomain,
+  pickSkill,
+} from "./skill-picker";
 import {
   Button,
   ErrorText,
@@ -31,8 +38,9 @@ export type Connector = {
   status?: ConnectorStatus;
   tool_count?: number;
 };
-export type Skill = { name: string; description: string; domains: string[] };
+export type { Skill };
 type SkillDetail = Skill & { instructions: string };
+type Folder = { value: string; name: string };
 
 export const humanize = (name: string) => {
   const words = name.replace(/[-_]+/g, " ").trim();
@@ -281,10 +289,29 @@ export function Connectors({ active }: { active: boolean }) {
   );
 }
 
-export function Skills({ active }: { active: boolean }) {
+/**
+ * The domain grid (Phase 2): one card per domain (Memory, Productivity, then every Brain
+ * folder, so a new folder is a new domain), each listing its skills with a cadence badge.
+ * Tapping a skill opens chat with it chosen; the info button shows its instructions.
+ */
+export function Skills({
+  active,
+  onUse,
+}: {
+  active: boolean;
+  /** Opens the chat tab after a skill is picked. */
+  onUse?: () => void;
+}) {
   const { connectors, skills, error, load } = useCatalog(active);
+  const [folders, setFolders] = useState<Folder[]>([]);
   const [open, setOpen] = useState<SkillDetail | null>(null);
   const [detailError, setDetailError] = useState("");
+  useEffect(() => {
+    if (!active) return;
+    request<{ folders: Folder[] }>("notes/folders")
+      .then((r) => setFolders(r.folders))
+      .catch(() => setFolders([])); // the grid still shows the system domains
+  }, [active]);
   async function show(name: string) {
     setDetailError("");
     try {
@@ -293,51 +320,100 @@ export function Skills({ active }: { active: boolean }) {
       setDetailError(failure(e));
     }
   }
+  function use(skill: Skill) {
+    pickSkill(skill);
+    onUse?.();
+  }
   return (
     <Page
       title="Skills"
-      subtitle="The know-how Yggdras loads when a task needs it. Skills are reviewed code, so they change through pull requests, not here."
+      subtitle="What Yggdras knows how to do, by area of your life. Tap a skill to use it in chat. Yggdras can turn a routine you describe into a new skill; it is added when you approve the card."
     >
       <ErrorText message={error || detailError} />
       {error && <Button title="Try again" onPress={() => void load()} />}
       {!error && !skills && <Loading />}
-      {skills?.map((s) => {
-        const linked = connectorsFor(s, connectors || []);
-        return (
-          <Pressable
-            key={s.name}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${humanize(s.name)}`}
-            onPress={() => void show(s.name)}
-            style={({ pressed }) => ({ opacity: pressed ? 0.8 : 1 })}
-          >
-            <Panel>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.text, { fontSize: text.base.fontSize }]}>
-                    {humanize(s.name)}
+      {skills && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {groupByDomain(skills, folders).map(({ domain, skills: own }) => (
+            <View
+              key={domain.value}
+              style={{ flexGrow: 1, flexBasis: "47%", minWidth: 150 }}
+            >
+              <Panel>
+                <View
+                  accessibilityRole="header"
+                  style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+                >
+                  <View
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: radius.full,
+                      backgroundColor: domain.system
+                        ? colors.accent
+                        : folderColor(domain.value),
+                    }}
+                  />
+                  <Text
+                    style={[
+                      styles.text,
+                      { flex: 1, fontSize: text.base.fontSize },
+                    ]}
+                  >
+                    {domain.name}
                   </Text>
+                </View>
+                {!own.length && (
                   <Text
                     style={[styles.subtitle, { fontSize: text.xs.fontSize }]}
                   >
-                    {s.name}
+                    No skills yet
                   </Text>
-                </View>
-                <Feather name="chevron-right" size={18} color={colors.muted} />
-              </View>
-              <Text style={styles.subtitle}>{s.description}</Text>
-              <View style={styles.row}>
-                {s.domains.map((d) => (
-                  <Tag key={d} label={d} />
+                )}
+                {own.map((s) => (
+                  <View
+                    key={s.name}
+                    style={{ flexDirection: "row", alignItems: "center" }}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Use ${humanize(s.name)} in chat`}
+                      onPress={() => use(s)}
+                      style={({ pressed }) => ({
+                        flex: 1,
+                        gap: 4,
+                        paddingVertical: 6,
+                        opacity: pressed ? 0.8 : 1,
+                      })}
+                    >
+                      <Text
+                        style={[styles.text, { fontSize: text.sm.fontSize }]}
+                      >
+                        {humanize(s.name)}
+                      </Text>
+                      <View style={styles.row}>
+                        <CadenceBadge skill={s} />
+                        {s.source === "user" && <Tag label="yours" />}
+                        {connectorsFor(s, connectors || []).map((t) => (
+                          <Tag key={t} label={`${t} connector`} />
+                        ))}
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open ${humanize(s.name)}`}
+                      onPress={() => void show(s.name)}
+                      hitSlop={8}
+                    >
+                      <Feather name="info" size={18} color={colors.muted} />
+                    </Pressable>
+                  </View>
                 ))}
-                {linked.map((t) => (
-                  <Tag key={t} label={`${t} connector`} />
-                ))}
-              </View>
-            </Panel>
-          </Pressable>
-        );
-      })}
+              </Panel>
+            </View>
+          ))}
+        </View>
+      )}
       <Sheet
         visible={!!open}
         title={open ? humanize(open.name) : "Skill"}
@@ -347,10 +423,19 @@ export function Skills({ active }: { active: boolean }) {
           <>
             <Text style={styles.subtitle}>{open.description}</Text>
             <View style={styles.row}>
+              <CadenceBadge skill={open} />
               {open.domains.map((d) => (
                 <Tag key={d} label={d} />
               ))}
             </View>
+            <Button
+              title="Use in chat"
+              primary
+              onPress={() => {
+                setOpen(null);
+                use(open);
+              }}
+            />
             <Panel>
               <Text style={styles.label}>Instructions</Text>
               <Text
