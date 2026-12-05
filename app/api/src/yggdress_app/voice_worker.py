@@ -287,15 +287,26 @@ async def voice_session(ctx):
             )
         ctx.shutdown(reason="Voice transport unavailable")
 
+    def still_answered():
+        with database.connect() as db:
+            db.execute(
+                "INSERT INTO app.voice_worker_lease(name) VALUES ('yggdras-voice') ON CONFLICT(name) DO UPDATE SET seen_at=now()"
+            )
+            return bool(db.execute(
+                "SELECT 1 FROM app.calls WHERE id=%s AND state='answered'", (identifier,)
+            ).fetchone())  # fmt: skip
+
     async def monitor():
         while True:
-            with database.connect() as db:
-                db.execute(
-                    "INSERT INTO app.voice_worker_lease(name) VALUES ('yggdras-voice') ON CONFLICT(name) DO UPDATE SET seen_at=now()"
+            # Off the event loop: this ran on it, and a slow database connect (up to 5 s)
+            # froze the audio mid-sentence (Manoj, 2026-12-05: "the voice was breaking").
+            try:
+                active = await asyncio.to_thread(still_answered)
+            except Exception as exc:  # noqa: BLE001 -- a database hiccup never ends the call
+                logging.getLogger("yggdras.voice").error(
+                    "call check failed: %s", type(exc).__name__
                 )
-                active = db.execute(
-                    "SELECT 1 FROM app.calls WHERE id=%s AND state='answered'", (identifier,)
-                ).fetchone()
+                active = True
             if not active:
                 await audio.aclose()
                 return
@@ -445,7 +456,12 @@ def main():
     async def heartbeat():
         while True:
             # Off the event loop: a blocking database call here stalled LiveKit's connection.
-            await asyncio.to_thread(beat)
+            # One failed beat must not end the heartbeat: a single connection timeout did,
+            # and calls showed as "off" until the next restart (2026-12-05).
+            try:
+                await asyncio.to_thread(beat)
+            except Exception as exc:  # noqa: BLE001 -- keep beating; the next try may work
+                logging.getLogger("yggdras.voice").error("heartbeat failed: %s", type(exc).__name__)
             await asyncio.sleep(10)
 
     def on_registered(*_):
