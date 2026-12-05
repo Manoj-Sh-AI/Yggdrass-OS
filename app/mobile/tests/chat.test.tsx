@@ -134,3 +134,52 @@ test("chat opens on a new chat and the first message creates the conversation", 
     ),
   );
 });
+
+// 2026-12-05: the agent and model switcher is a chip above the composer, also for a new chat.
+test("a new chat can pick its agent before the first message", async () => {
+  (api.catalog as jest.Mock).mockResolvedValue({
+    catalog: {
+      agents: [
+        {
+          id: "yggdras",
+          name: "Yggdras",
+          available: true,
+          models: ["default"],
+        },
+        { id: "lia", name: "Lia", available: true, models: ["default"] },
+      ],
+      models: [{ id: "default", name: "Default", available: true }],
+    },
+  });
+  render(<Chat active />);
+  await act(async () => {
+    jest.advanceTimersByTime(250);
+  });
+  fireEvent.press(
+    screen.getByLabelText(
+      "Talking to Yggdras, Default. Choose agent and model",
+    ),
+  );
+  fireEvent.press(screen.getAllByText("Default")[1]); // Lia's model button
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText("Talking to Lia, Default. Choose agent and model"),
+    ).toBeTruthy(),
+  );
+  (api.chat as jest.Mock)
+    .mockResolvedValueOnce({ conversation })
+    .mockResolvedValueOnce({
+      conversation: { ...conversation, agent_id: "lia" },
+    })
+    .mockResolvedValue({});
+  fireEvent.changeText(screen.getByLabelText("Message"), "Hello Lia");
+  fireEvent.press(screen.getByLabelText("Send"));
+  await waitFor(() =>
+    expect(api.chat).toHaveBeenCalledWith(
+      "conversation.route",
+      { agent_id: "lia", model_id: "default" },
+      conversation.id,
+      conversation.version,
+    ),
+  );
+});
