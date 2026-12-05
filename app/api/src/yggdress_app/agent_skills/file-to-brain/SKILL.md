@@ -2,6 +2,8 @@
 name: file-to-brain
 description: Decide what belongs in Manoj's brain (Lia's notes) and offer it for filing under the approval rules.
 domains: [brain]
+area: memory
+cadence: on-demand
 ---
 
 The brain holds durable facts about Manoj's life: people, places, projects, goals, decisions,
