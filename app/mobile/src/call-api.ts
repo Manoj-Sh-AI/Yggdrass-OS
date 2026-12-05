@@ -57,6 +57,21 @@ export async function callCommand<T>(path: string, data: object = {}) {
   pending.delete(fingerprint);
   return result;
 }
+/**
+ * Calls follow the phone's timezone (Manoj, 2026-12-05: "the timezone should be according
+ * to my location at that point of time"): when the phone's zone differs from the one the
+ * server rings in, the server is told. Returns the zone now in use.
+ */
+export async function syncTimezone(
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+) {
+  if (!zone) return "";
+  const prefs = await callApi.preferences();
+  if (prefs.timezone === zone) return zone;
+  await callApi.savePreferences({ ...prefs, timezone: zone });
+  return zone;
+}
+
 export const callApi = {
   snapshot: () => request<CallSnapshot>("calls"),
   preferences: () => request<CallPreferences>("calls/preferences"),

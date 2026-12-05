@@ -6,6 +6,7 @@ import logging
 from datetime import UTC, datetime
 from threading import Event, Thread
 from uuid import uuid5
+from zoneinfo import ZoneInfo
 
 from .agent_lia import ExistingLia
 from .agent_models import AgentError, Claude
@@ -255,7 +256,7 @@ class AgentWorker:
                 "recent_conversation": history,
                 "recent_application_decisions": decisions,
                 "server_time_utc": datetime.now(UTC).isoformat(),
-                "timezone": "Do not infer; ask or read the selected record.",
+                **local_time(self.store.database),
             }
         )
         return {
@@ -470,3 +471,23 @@ def prepare_agent_configuration(config):
             None,
             "The agent connection is unavailable. Check the private provider and Lia setup; saved application data is preserved.",
         )
+
+
+def local_time(database, now: datetime | None = None) -> dict:
+    """Manoj's own clock for the agent (2026-12-05: it asked for the timezone it already has).
+    The zone is the one calls use (app.call_preferences), Europe/Berlin until one is set."""
+    zone = "Europe/Berlin"
+    try:
+        with database.connect() as db:
+            row = db.execute("SELECT timezone FROM app.call_preferences LIMIT 1").fetchone()
+        if row and row["timezone"]:
+            zone = row["timezone"]
+    except Exception:  # noqa: BLE001 - a missing preference never blocks a reply
+        logging.getLogger(__name__).warning("call_preferences unavailable; using %s", zone)
+    local = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone))
+    return {
+        "timezone": zone,
+        "local_now": local.isoformat(timespec="minutes"),
+        "today": local.date().isoformat(),
+        "weekday": local.strftime("%A"),
+    }
