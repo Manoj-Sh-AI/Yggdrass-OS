@@ -241,3 +241,22 @@ def test_voice_agent_name_defaults_and_can_be_overridden(monkeypatch):
     assert voice.agent_name() == "yggdras-voice-local"
     # The local runtime hands it on to the voice worker (clean_environment drops YGGDRAS_*).
     assert local_runtime.voice_settings()["YGGDRAS_VOICE_AGENT"] == "yggdras-voice-local"
+
+
+def test_the_call_loop_never_waits_on_the_database_and_the_heartbeat_survives_a_timeout():
+    """2026-12-05: the call's 10-second check connected to the database on the audio loop,
+    so a slow connect broke Yggdras's voice; one connection timeout ended the heartbeat for
+    good and the phone showed "Calls are off" until a restart."""
+    import inspect
+    import textwrap
+
+    from yggdress_app import voice_worker
+
+    session = inspect.getsource(voice_worker.voice_session)
+    monitor = textwrap.dedent(session.split("async def monitor():")[1].split("async def finish")[0])
+    assert "database.connect" not in monitor
+    assert "asyncio.to_thread(still_answered)" in monitor and "except Exception" in monitor
+    main = inspect.getsource(voice_worker.main)
+    heartbeat = main.split("async def heartbeat():")[1].split("def on_registered")[0]
+    assert heartbeat.index("try:") < heartbeat.index("asyncio.to_thread(beat)")
+    assert "except Exception" in heartbeat
