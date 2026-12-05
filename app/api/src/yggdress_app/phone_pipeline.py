@@ -60,10 +60,29 @@ def proposal(card: dict) -> Proposal | None:
     return None
 
 
-def proposals(cards: list[dict]) -> tuple[list[Proposal], list[str]]:
-    """Review proposals, and the tools of cards the phone cannot show (named, not dropped)."""
+DOMAIN = {
+    "propose_task_change": "tasks",
+    "propose_tasks_change": "tasks",
+    "propose_calendar_change": "calendar",
+}
+
+
+def proposals(cards: list[dict], expand=None) -> tuple[list[Proposal], list[str]]:
+    """Review proposals, and the tools of cards the phone cannot show (named, not dropped).
+    A task or calendar card that carries only the request text (the pipeline's tools take
+    words, not a change) is handed to *expand(domain, request)*: the existing specialist
+    turns it into exact proposals, as the older phone steps did (2026-12-05)."""
     made, unshown = [], []
     for card in cards:
+        values = card.get("input") or {}
+        domain = DOMAIN.get(card.get("tool", ""))
+        if expand and domain and "operation" not in values and values.get("request"):
+            found = expand(domain, str(values["request"]))
+            if found:
+                made.extend(found)
+            else:
+                unshown.append(card.get("tool") or "unknown")
+            continue
         item = proposal(card)
         if item is None:
             unshown.append(card.get("tool") or "unknown")

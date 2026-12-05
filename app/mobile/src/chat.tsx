@@ -88,7 +88,10 @@ export function Chat({
     setCursor(found.next);
   }
   async function open(id: string) {
-    if (selected.current) drafts.current.set(selected.current, draft);
+    // Keep the draft of the chat being left. Not when re-opening the same chat: a new
+    // chat's first send opens it, and saving here brought the sent text back (2026-12-05).
+    if (selected.current && selected.current !== id)
+      drafts.current.set(selected.current, draft);
     selected.current = id;
     setError("");
     setLoading(true);

@@ -115,19 +115,29 @@ def _schema(properties: dict, required: list[str]) -> dict:
 
 
 TEXT = {"type": "string", "minLength": 1, "maxLength": 8000}
+DAY = {"type": "string", "format": "date"}
+# The app's own read (agent_tools.ReadQuery): a date range, optional title words.
+READ_RANGE = _schema({"query": {"type": "string", "maxLength": 200}, "start": DAY, "end": DAY,
+                      "limit": {"type": "integer", "minimum": 1, "maximum": 40}}, [])  # fmt: skip
+READ_RANGE_FREE = _schema({**READ_RANGE["properties"],
+                           "free_minutes": {"type": "integer", "minimum": 5, "maximum": 600}},
+                          [])  # fmt: skip
 
 
 def default_registry() -> ToolRegistry:
     """The built-in tools, by domain. Writes are proposals: nothing here saves on its own."""
     reg = ToolRegistry()
     for tool in (
-        Tool("read_tasks", "tasks", "Read current tasks, goals and their versions.",
-             _schema({"query": TEXT}, ["query"])),
+        Tool("read_tasks", "tasks", "Read Manoj's tasks with due dates in a range (start and "
+             "end, YYYY-MM-DD, at most 62 days apart; use his local date from the context). "
+             "Leave query empty to list everything in the range.", READ_RANGE),
         Tool("propose_task_change", "tasks", "Propose one task change for Manoj's review. "
              "It is not saved until he approves.", _schema({"request": TEXT}, ["request"]),
              frozenset({WRITE})),
-        Tool("read_calendar", "calendar", "Read calendar events and free time for a date range.",
-             _schema({"query": TEXT}, ["query"])),
+        Tool("read_calendar", "calendar", "Read Manoj's events, date items, availability and "
+             "task blocks between start and end (YYYY-MM-DD, at most 62 days apart). Leave "
+             "query empty to list everything; free_minutes also returns free slots.",
+             READ_RANGE_FREE),
         Tool("propose_calendar_change", "calendar", "Propose one calendar change for review. "
              "It is not saved until Manoj approves.", _schema({"request": TEXT}, ["request"]),
              frozenset({WRITE})),

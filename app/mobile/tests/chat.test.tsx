@@ -133,6 +133,11 @@ test("chat opens on a new chat and the first message creates the conversation", 
       conversation.id,
     ),
   );
+  // 2026-12-05 on the phone: the sent text came back into the composer of a new chat.
+  await waitFor(() => expect(api.history).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(screen.getByLabelText("Message").props.value).toBe(""),
+  );
 });
 
 // 2026-12-05: the agent and model switcher is a chip above the composer, also for a new chat.
