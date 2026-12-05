@@ -15,7 +15,7 @@ from .agent_specialists import AgentResult, Budget, Specialist
 from .connections import verified_note
 from .handoffs import NoteHandoff
 from .notes_proxy import NotesError
-from .skill_registry import registry, user_rows
+from .skill_registry import registry, revisions, user_rows
 
 
 class RecordedModel:
@@ -251,8 +251,11 @@ class AgentWorker:
                 (context["request"]["conversation_id"],),
             ).fetchall()
             # The skill Manoj picked for this message (Phase 2), loaded before anything else.
-            chosen = registry().chosen(
-                current.get("skill"), user_rows(db) if current.get("skill") else []
+            # With its approved improvements and lessons (migration 052).
+            chosen = (
+                registry()
+                .with_revisions(revisions(db) if current.get("skill") else {})
+                .chosen(current.get("skill"), user_rows(db) if current.get("skill") else [])
             )
         request = json.dumps(
             {

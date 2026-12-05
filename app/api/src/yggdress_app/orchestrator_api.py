@@ -33,7 +33,7 @@ from .agent_orchestrator import Yggdras
 from .agent_tools import Proposal
 from .orchestration import Checker, intake
 from .orchestration_host import Host
-from .skill_registry import merge, registry, user_rows
+from .skill_registry import merge, registry, revisions, user_rows
 from .tool_gate import Toolbelt, default_registry
 
 CARD_TTL = timedelta(minutes=30)
@@ -219,13 +219,15 @@ class Yggdrass:
         started = time.monotonic()
         run_id = uuid.uuid4()
         request = intake(source, payload)
+        with self.database.connect() as db:  # approved skill improvements (migration 052)
+            skills = self.skills.with_revisions(revisions(db))
         handlers = {**self.catalog.handlers(), "search_brain": self.search_brain}
-        host = Host(self.skills, self.registry, handlers=handlers,
+        host = Host(skills, self.registry, handlers=handlers,
                     on_card=lambda card: self._card(session, card, emit),
                     lessons=self.lessons)  # fmt: skip
         ygg = Yggdras(self.model, host, _Lia(self.notes))
-        steps = ygg.handle(request, skills=self.skills,
-                           belt_for=lambda: Toolbelt(self.registry, self.skills),
+        steps = ygg.handle(request, skills=skills,
+                           belt_for=lambda: Toolbelt(self.registry, skills),
                            checker=Checker(self.sensitive()))  # fmt: skip
         emit({"stage": "intake", "source": source})
         error = ""
@@ -546,16 +548,16 @@ def yggdras_routers(state: Yggdrass, session) -> list[APIRouter]:
         """One skill with its instructions. Read-only here: built-in skills change through
         pull requests, user skills through an approved card."""
         with state.database.connect() as db:
-            rows = user_rows(db)
+            rows, revised = user_rows(db), revisions(db)
         card = merge(state.skills.cards, rows).get(name)
         if card is None:
             raise HTTPException(404, f"No skill named {name!r}.")
-        if card.path is None:
-            text = next(r["body"] for r in rows if r["name"] == name)
-        else:
-            # Read the file directly so a person browsing does not count as a task loading it.
-            text = card.path.read_text(encoding="utf-8").split("---", 2)[2].strip()
-        return {**card.view(), "instructions": text}
+        # The reviewed body is read directly, so browsing never counts as a task loading it;
+        # an approved improvement replaces it, and its lessons are the skill's EXPERIENCE.
+        text, lessons = state.skills.with_revisions(revised).current(
+            name, state.skills.reviewed(name, rows)
+        )
+        return {**card.view(), "instructions": text, "experience": lessons}
 
     @r.post("/connectors/{name}")
     def switch(name: str, body: Switch, _=authenticated):
