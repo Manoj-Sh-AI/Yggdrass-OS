@@ -533,6 +533,14 @@ def yggdras_routers(state: Yggdrass, session) -> list[APIRouter]:
             rows = user_rows(db)
         return [c.view() for _n, c in sorted(merge(state.skills.cards, rows).items())]
 
+    @r.post("/skills/improve")
+    def improve_skills(_=authenticated):
+        """Run a skill-improvement cycle now (the weekly one runs by itself). Paid steps stay
+        within the week's $0.50; every change it finds waits on a card for Manoj."""
+        from .skill_flags import run_cycle
+
+        return run_cycle(state)
+
     @r.get("/skills/{name}")
     def skill(name: str, _=authenticated):
         """One skill with its instructions. Read-only here: built-in skills change through
