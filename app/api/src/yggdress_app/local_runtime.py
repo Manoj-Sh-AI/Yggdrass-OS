@@ -34,6 +34,7 @@ from .backup import client_environment, database_backup, fingerprints, tool
 from .config import Settings
 from .database import Database
 from .notes_proxy import BrainNotesHTTP, NotesProxy
+from .phone_pipeline import engine as phone_pipeline_engine
 from .runtime_grants import grant_runtime
 
 
@@ -655,6 +656,7 @@ def serve(home, hosted=False):
                 agent_config["model_factory"],
                 agent_config["default_model"],
                 config.get("agents", {}).get("activated_at"),
+                pipeline=phone_pipeline_engine(application.state.yggdras),
             )
             if agent_config
             else None
