@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .chat_catalog import Selection, load_catalog, public_catalog, validate_selection
 from .planning_models import Model
 from .receivers import receiver_access
+from .skill_registry import merge, registry, user_rows
 
 CHAT_LOCK = 719218403
 MAX_FILE = 10 * 1024 * 1024
@@ -54,6 +55,8 @@ class Message(Model):
     content: str = Field(default="", max_length=50000)
     attachment_ids: list[UUID] = Field(default_factory=list, max_length=5)
     deliver: bool = False
+    # The skill Manoj picked ("/" in the composer, or the Skills page); optional (Phase 2).
+    skill: str | None = Field(default=None, pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
 
     @model_validator(mode="after")
     def nonempty(self):
@@ -196,12 +199,20 @@ def mutate(db, command, configured, catalog):
             attached = row(db, "chat_attachments", identifier)
             if attached["conversation_id"] != command.id or attached["message_id"] is not None:
                 raise HTTPException(409, "Choose an unattached file from this conversation.")
+        if body.skill and body.skill not in merge(registry().cards, user_rows(db)):
+            raise HTTPException(422, f"There is no skill named {body.skill!r}.")
         first = not db.execute(
             "SELECT 1 FROM app.chat_messages WHERE conversation_id=%s LIMIT 1", (command.id,)
         ).fetchone()
         message = db.execute(
-            "INSERT INTO app.chat_messages(conversation_id,role,content,agent_id,model_id) VALUES (%s,'user',%s,%s,%s) RETURNING *",
-            (command.id, body.content, conversation["agent_id"], conversation["model_id"]),
+            "INSERT INTO app.chat_messages(conversation_id,role,content,agent_id,model_id,skill) VALUES (%s,'user',%s,%s,%s,%s) RETURNING *",
+            (
+                command.id,
+                body.content,
+                conversation["agent_id"],
+                conversation["model_id"],
+                body.skill,
+            ),
         ).fetchone()
         for identifier in body.attachment_ids:
             db.execute(

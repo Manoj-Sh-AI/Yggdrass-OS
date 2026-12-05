@@ -52,6 +52,7 @@ def grant_runtime(db, role):
         "SELECT,INSERT,UPDATE,DELETE ON app.routine_android_devices,app.android_routine_deliveries",
         "SELECT,INSERT,UPDATE ON app.routine_voice_bindings",
         "SELECT,INSERT ON app.user_skills",
+        "SELECT,INSERT ON app.skill_revisions",
         "USAGE,SELECT ON ALL SEQUENCES IN SCHEMA app",
     ]
     for grant in grants:

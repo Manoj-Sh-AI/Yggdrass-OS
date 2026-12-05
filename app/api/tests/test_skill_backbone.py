@@ -15,10 +15,74 @@ from yggdress_app.tool_gate import Tool, Toolbelt, ToolLocked, ToolRegistry, def
 SEEDED = ("plan-week", "file-to-brain", "send-email", "triage-inbox", "daily-review")
 
 
-def skill(folder: Path, name: str, domains: str, body: bytes) -> None:
+ON_DEMAND = "area: productivity\ncadence: on-demand\n"
+
+
+def skill(folder: Path, name: str, domains: str, body: bytes, extra: str = ON_DEMAND) -> None:
     (folder / name).mkdir(parents=True)
-    head = f"---\nname: {name}\ndescription: Use for {name}.\ndomains: {domains}\n---\n".encode()
+    head = (f"---\nname: {name}\ndescription: Use for {name}.\ndomains: {domains}\n"
+            f"{extra}---\n").encode()  # fmt: skip
     (folder / name / "SKILL.md").write_bytes(head + body)
+
+
+def test_every_shipped_skill_has_a_domain_and_a_cadence():
+    for card in SkillRegistry().cards.values():
+        assert card.area in ("memory", "productivity") or card.area[:2].isdigit()
+        assert card.cadence in ("on-demand", "scheduled")
+        assert (card.cadence == "scheduled") == bool(card.schedule)
+        assert card.source == "file"
+
+
+@pytest.mark.parametrize(
+    ("extra", "problem"),
+    [
+        ("cadence: on-demand\n", "area"),
+        ("area: health\ncadence: on-demand\n", "area"),
+        ("area: memory\n", "cadence"),
+        ("area: memory\ncadence: weekly\n", "cadence"),
+        ("area: memory\ncadence: scheduled\n", "schedule"),
+        ("area: memory\ncadence: on-demand\nschedule: daily 07:00\n", "schedule"),
+        ("area: memory\ncadence: scheduled\nschedule: at seven\n", "schedule"),
+    ],
+)
+def test_the_scanner_refuses_a_bad_domain_or_cadence(tmp_path, extra, problem):
+    skill(tmp_path, "invented", "[]", b"Body.\n", extra)
+    with pytest.raises(skill_registry.SkillError, match=problem):
+        SkillRegistry(tmp_path)
+
+
+def test_a_scheduled_skill_with_an_input_is_read(tmp_path):
+    skill(tmp_path, "invented", "[]", b"Body.\n",
+          "area: 20-invented\ncadence: scheduled\nschedule: daily 07:00\ninput: topic\n")  # fmt: skip
+    card = SkillRegistry(tmp_path).cards["invented"]
+    assert (card.area, card.cadence, card.schedule, card.input) == (
+        "20-invented", "scheduled", "daily 07:00", "topic")  # fmt: skip
+
+
+ROW = {"name": "invented-walk", "area": "01-health", "description": "An invented walk.",
+       "cadence": "on-demand", "schedule": None, "input": "route", "body": "Walk it."}  # fmt: skip
+
+
+def test_user_rows_merge_and_a_file_name_wins(tmp_path):
+    skill(tmp_path, "plan", "[tasks]", b"Reviewed body.\n")
+    reg = SkillRegistry(tmp_path)
+    clash = {**ROW, "name": "plan", "body": "Shadow body."}
+    broken = {**ROW, "name": "broken", "area": "nowhere"}
+    cards = skill_registry.merge(reg.cards, [ROW, clash, broken])
+    assert set(cards) == {"plan", "invented-walk"}
+    assert cards["plan"].source == "file" and cards["invented-walk"].source == "user"
+    assert cards["invented-walk"].domains == () and cards["invented-walk"].path is None
+    assert reg.chosen("plan", [clash])["instructions"] == "Reviewed body."
+
+
+def test_a_chosen_skill_loads_first_and_a_user_skill_unlocks_nothing(tmp_path):
+    skill(tmp_path, "plan", "[tasks]", b"Reviewed body.\n")
+    reg = SkillRegistry(tmp_path)
+    assert reg.chosen("plan", []) == {"name": "plan", "instructions": "Reviewed body.",
+                                      "unlocks": ["tasks"]}  # fmt: skip
+    assert reg.chosen("invented-walk", [ROW]) == {"name": "invented-walk",
+                                                  "instructions": "Walk it.", "unlocks": []}  # fmt: skip
+    assert reg.chosen("missing", [ROW]) is None and reg.chosen(None, [ROW]) is None
 
 
 def test_startup_reads_only_name_and_description(tmp_path):
