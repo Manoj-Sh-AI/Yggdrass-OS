@@ -263,6 +263,9 @@ def create_app(
     ):
         api.include_router(router)
     api.include_router(work_graph_router(database, session))
+    from .activity import activity_router
+
+    api.include_router(activity_router(database, session))
     for router in handoff_routers(database, notes, receiver_tokens):
         api.include_router(router)
     for router in chat_routers(database, session, receiver_tokens, chat_catalog):

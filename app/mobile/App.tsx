@@ -17,6 +17,7 @@ import { CallProvider, Calls, useCalls } from "./src/call-ui";
 import { useSelfUpdate } from "./src/self-update";
 import { Calendar } from "./src/calendar";
 import { Connectors, Skills } from "./src/catalogs";
+import { ActivityScreen } from "./src/activity";
 import { Chat } from "./src/chat";
 import { Embedded } from "./src/embedded";
 import { Scenery } from "./src/scenery";
@@ -56,7 +57,8 @@ type Tab =
   | "settings"
   | "calls"
   | "connectors"
-  | "skills";
+  | "skills"
+  | "activity";
 const moreTabs: Tab[] = [
   "notes",
   "graph",
@@ -64,6 +66,7 @@ const moreTabs: Tab[] = [
   "skills",
   "settings",
   "calls",
+  "activity",
 ];
 /**
  * Load once, keep it (Manoj, 2026-12-04): right after sign-in, fetch today's window and this
@@ -314,6 +317,10 @@ function Application() {
               {value === "skills" && (
                 <Skills active={tab === value} onUse={() => open("chat")} />
               )}
+              {value === "activity" && (
+                <ActivityScreen active={tab === value} />
+
+              )}
               {(value === "notes" || value === "graph") && (
                 <Embedded view={value} active={tab === value} />
               )}
@@ -343,6 +350,11 @@ function Application() {
                         ],
                         ["skills", "Skills", "What Yggdras knows how to do"],
                         ["calls", "Calls", "Talk with Yggdras"],
+                        [
+                          "activity",
+                          "Activity",
+                          "What ran, what it cost, what failed",
+                        ],
                         ["settings", "Settings", "Account and preferences"],
                       ] as const
                     ).map(([value, label, hint], index) => {
@@ -353,6 +365,7 @@ function Application() {
                           connectors: "link",
                           skills: "zap",
                           calls: "phone",
+                          activity: "activity",
                           settings: "settings",
                         } as const
                       )[value];
