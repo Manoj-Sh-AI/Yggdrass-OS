@@ -415,6 +415,27 @@ async def voice_session(ctx):
         raise RuntimeError("Voice transport unavailable.") from None
 
 
+# Imported once before any call, never on a call's audio loop.
+PRELOAD = (
+    "fastapi",
+    "starlette.concurrency",
+    "yggdress_app.agent_tools",
+    "yggdress_app.agent_orchestrator",
+    "yggdress_app.call_briefs",
+    "yggdress_app.livekit_adapter",
+    "yggdress_app.notes_proxy",
+    "yggdress_app.voice_runtime",
+)
+
+
+def warm_up(_process=None):
+    """Import the call code at process start, never during the call."""
+    import importlib
+
+    for name in PRELOAD:
+        importlib.import_module(name)
+
+
 def main():
     import argparse
     import sys
@@ -446,8 +467,11 @@ def main():
         return 1.0 if server.active_jobs else 0.0
 
     idle = int(os.environ.get("YGGDRAS_VOICE_IDLE_PROCESSES", "1"))  # 0 on a small host
+    # Each call's process imports the call code when it starts, before the call's audio
+    # loop runs (2026-12-05): importing FastAPI and the app inside the call held the loop
+    # 2-3 s at pickup. No forkserver: a second resident copy would not fit the 1 GB host.
     server = AgentServer(host="127.0.0.1", port=0, num_idle_processes=idle, log_level=level,
-                         initialize_process_timeout=60.0,
+                         initialize_process_timeout=60.0, setup_fnc=warm_up,
                          load_fnc=load, load_threshold=0.5)  # fmt: skip
     from .voice import agent_name
 
