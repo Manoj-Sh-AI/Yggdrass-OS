@@ -73,6 +73,8 @@ SKILL_TOOL = {
     ),
     "input_schema": SkillDraft.model_json_schema(),
 }
+
+
 class FactSwap(Model):
     old: str = Field(min_length=1, max_length=2000)
     new: str = Field(min_length=1, max_length=2000)
