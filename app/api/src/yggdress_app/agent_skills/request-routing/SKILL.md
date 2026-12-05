@@ -2,6 +2,8 @@
 name: request-routing
 description: Coordinate the fewest useful steps across Lia, Tasks and Calendar.
 domains: []
+area: productivity
+cadence: on-demand
 ---
 
 Answer directly when no personal knowledge or application action is needed.

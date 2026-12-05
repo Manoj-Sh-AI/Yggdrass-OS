@@ -2,6 +2,8 @@
 name: send-email
 description: Draft and send email in Manoj's voice; know who needs his approval before anything is sent.
 domains: [email]
+area: productivity
+cadence: on-demand
 ---
 
 Tone: short, warm and direct. First line says why you are writing. No filler ("I hope this
