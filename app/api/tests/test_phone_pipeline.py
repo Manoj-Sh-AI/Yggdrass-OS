@@ -243,3 +243,19 @@ def test_request_cards_without_a_resulting_change_are_named_not_dropped():
     assert [p.operation for p in made] == ["task.create"]
     assert unshown == ["propose_calendar_change"]
     assert asked == [("tasks", "add milk"), ("calendar", "move it")]
+
+
+def test_the_calendar_read_also_lists_tasks_due_that_day(signed_in):
+    # Manoj, 2026-12-05: "If I ask what's on my calendar it says nothing even if I have
+    # tasks"; events and tasks are given with equal weight.
+    from uuid import uuid4
+
+    _client, app, _worker, _model, yggdras = build(signed_in)
+    with app.state.database.connect() as db:
+        yggdras.app_tools.execute(Proposal.model_validate(proposal()), uuid4(), db)
+    day = proposal()["data"]["due_date"]
+    found = yggdras.app_reads()["read_calendar"]({"start": day, "end": day})
+    assert [t["title"] for t in found["task"]["items"]] == ["Invented work"]
+    assert "event" in found  # the calendar's own kinds are still there
+    other = yggdras.app_reads()["read_calendar"]({"start": "2030-02-01", "end": "2030-02-01"})
+    assert other["task"]["items"] == []
