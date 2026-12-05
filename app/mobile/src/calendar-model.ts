@@ -6,12 +6,20 @@ import { addDays, dayKey, overlapsDay, taskDay, wallClock } from "./dates";
 import type { DateItem, Outcome, Snapshot, Task, TimedItem } from "./types";
 
 export type CalendarView = "schedule" | "day" | "3day" | "month";
-export type Kinds = { events: boolean; tasks: boolean; availability: boolean };
+export type Kinds = {
+  events: boolean;
+  tasks: boolean;
+  routines: boolean;
+  availability: boolean;
+};
 export const ALL_KINDS: Kinds = {
   events: true,
   tasks: true,
+  routines: true,
   availability: true,
 };
+/** A routine's day is a task with the routine as its template (planning.py). */
+export const isRoutine = (task: Task) => !!task.template_id;
 
 export type Entry =
   | { kind: "event"; id: string; title: string; item: TimedItem }
@@ -75,16 +83,18 @@ export function entriesOn(
     ),
   );
   out.push(...timed);
-  if (kinds.tasks)
-    for (const task of snapshot.tasks || [])
-      if (taskDay(task, timezone) === day)
-        out.push({
-          kind: "task",
-          id: task.id,
-          title: task.title,
-          item: task,
-          done: task.done,
-        });
+  for (const task of snapshot.tasks || [])
+    if (
+      (isRoutine(task) ? kinds.routines : kinds.tasks) &&
+      taskDay(task, timezone) === day
+    )
+      out.push({
+        kind: "task",
+        id: task.id,
+        title: task.title,
+        item: task,
+        done: task.done,
+      });
   return out;
 }
 

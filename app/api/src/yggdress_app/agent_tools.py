@@ -73,6 +73,16 @@ SKILL_TOOL = {
     ),
     "input_schema": SkillDraft.model_json_schema(),
 }
+class FactSwap(Model):
+    old: str = Field(min_length=1, max_length=2000)
+    new: str = Field(min_length=1, max_length=2000)
+
+
+class NoteChange(Model):
+    slug: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,199}$")
+    add: list[str] = Field(default_factory=list, max_length=20)
+    replace: list[FactSwap] = Field(default_factory=list, max_length=20)
+    remove: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Proposal(Model):
@@ -96,6 +106,8 @@ class Proposal(Model):
         "note.create",
         "skill.create",
         "skill.improve",
+        "note.update",
+        "note.remove",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
@@ -110,6 +122,19 @@ class Proposal(Model):
             NoteDraft.model_validate(self.data)
             if self.id is not None or self.version is not None:
                 raise ValueError("Creation cannot identify an existing item.")
+            return self
+        if self.operation in ("note.update", "note.remove"):
+            # Edit or delete a brain note (Manoj, 2026-12-05: chat said it was not possible).
+            # Applied through the Brain's own fact API only after he approves the card.
+            change = NoteChange.model_validate(self.data)
+            if self.operation == "note.update" and not (
+                change.add or change.replace or change.remove
+            ):
+                raise ValueError("A note edit needs at least one fact to add, replace or remove.")
+            if self.operation == "note.remove" and (change.add or change.replace or change.remove):
+                raise ValueError("Deleting a note has no fact edits.")
+            if self.id is not None or self.version is not None:
+                raise ValueError("A note is identified by its slug.")
             return self
         if self.operation in ("skill.create", "skill.improve"):
             (SkillDraft if self.operation == "skill.create" else SkillImprovement).model_validate(
@@ -166,7 +191,12 @@ class Proposal(Model):
 
 
 class ReadQuery(Model):
-    query: str = Field(default="", max_length=200)
+    query: str = Field(
+        default="",
+        max_length=200,
+        description="Optional words from a title. Leave empty to list everything in the range; "
+        "never put a person's name or a question here.",
+    )
     start: date | None = None
     end: date | None = None
     limit: int = Field(default=20, ge=1, le=40, strict=True)
@@ -404,6 +434,10 @@ class ApplicationTools:
                         "proposal": str(key)})),
             )  # fmt: skip
             return {"skill": change.skill, "lesson": change.lesson}
+        if proposal.operation in ("note.update", "note.remove"):
+            if self.notes is None:
+                raise HTTPException(503, "Notes are not connected, so the note was not changed.")
+            return change_note(self.notes, proposal)
         db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         current = self.inspect(proposal, db)
         values = {"key": key, "id": proposal.id, "version": proposal.version, "data": proposal.data}
@@ -425,6 +459,45 @@ class ApplicationTools:
             result = command_result(db, Command(op=proposal.operation, **values))
         refresh_reminders(db)
         return jsonable_encoder(result)
+
+
+def edited_body(raw: str, change: "NoteChange") -> str:
+    """The note's text with the fact lines changed: replaced and removed lines must exist
+    exactly; new facts go at the end of the Facts section."""
+    lines = raw.split("\n")
+    for swap in change.replace:
+        if swap.old not in lines:
+            raise ValueError(f"The note no longer has the fact: {swap.old[:80]}")
+        lines[lines.index(swap.old)] = swap.new
+    for line in change.remove:
+        if line not in lines:
+            raise ValueError(f"The note no longer has the fact: {line[:80]}")
+        lines.remove(line)
+    if change.add:
+        if "## Facts" not in lines:
+            raise ValueError("The note has no Facts section to add to.")
+        end = lines.index("## Facts") + 1
+        while end < len(lines) and not lines[end].startswith("## "):
+            end += 1
+        while end > 0 and not lines[end - 1].strip():
+            end -= 1
+        for fact in change.add:
+            text = " ".join(fact.split()).lstrip("- ")
+            lines.insert(end, f"- {text}")
+            end += 1
+    return "\n".join(lines)
+
+
+def change_note(notes, proposal):
+    """Apply an approved note edit or delete through the Brain's checked fact API."""
+    owner = "agent-proposals"
+    change = NoteChange.model_validate(proposal.data)
+    note = notes.get(owner, change.slug)
+    if proposal.operation == "note.remove":
+        return notes.delete(owner, change.slug, note["note"]["version"])
+    body = edited_body(note["note"]["rawBody"], change)
+    preview = notes.preview(owner, change.slug, note["note"]["fetchToken"], body)
+    return notes.confirm(owner, preview["token"])
 
 
 def allowed(agent, proposal):

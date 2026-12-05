@@ -6,7 +6,9 @@ import logging
 from datetime import UTC, datetime
 from threading import Event, Thread
 from uuid import uuid5
+from zoneinfo import ZoneInfo
 
+from . import phone_pipeline
 from .agent_lia import ExistingLia
 from .agent_models import AgentError, Claude
 from .agent_orchestrator import Yggdras
@@ -39,13 +41,36 @@ class RecordedModel:
         return reply
 
 
+class RecordedRouted(RecordedModel):
+    """The pipeline's own model, recorded: each step picks its model ("Auto" / default)."""
+
+    def for_agent(self, agent):
+        inner = self.model.for_agent(agent) if hasattr(self.model, "for_agent") else self.model
+        return RecordedRouted(inner, self.store, self.run, self.cancelled, agent)
+
+    def with_model(self, name):
+        inner = self.model.with_model(name) if hasattr(self.model, "with_model") else self.model
+        return RecordedModel(inner, self.store, self.run, self.cancelled, self.agent)
+
+
 class AgentWorker:
     def __init__(
-        self, store, receivers, notes, lia, model_factory, default_model, activated_at=None
+        self,
+        store,
+        receivers,
+        notes,
+        lia,
+        model_factory,
+        default_model,
+        activated_at=None,
+        pipeline=None,
     ):
         self.store, self.receivers, self.notes, self.lia = store, receivers, notes, lia
         self.model_factory, self.default_model = model_factory, default_model
         self.activated_at = activated_at
+        # The orchestration pipeline (orchestrator_api.Yggdrass) for Yggdras conversations;
+        # None keeps the older Yggdras steps (tests, a runtime without the pipeline's key).
+        self.pipeline = pipeline
         self.stopped = Event()
         self.thread = None
         self.threads = []
@@ -264,7 +289,7 @@ class AgentWorker:
                 "recent_conversation": history,
                 "recent_application_decisions": decisions,
                 "server_time_utc": datetime.now(UTC).isoformat(),
-                "timezone": "Do not infer; ask or read the selected record.",
+                **local_time(self.store.database),
             }
         )
         return {
@@ -272,6 +297,7 @@ class AgentWorker:
             "files": files,
             "content": current["content"],
             "history": history,
+            "conversation_id": str(context["request"]["conversation_id"]),
         }
 
     def chat(self, run, model, budget, cancelled):
@@ -301,9 +327,43 @@ class AgentWorker:
             if result.proposals:
                 result.answer += "\n\nProposed only—use Review changes to apply or dismiss."
             return result
+        if (
+            run["agent_id"] == "yggdras" and self.pipeline is not None and not files
+        ):  # files stay on the older steps
+            return self.pipelined(run, prepared, model, cancelled)
         return Yggdras(model, self.store.tools, self.lia).run(
             request, budget=budget, cancelled=cancelled
         )
+
+    def pipelined(self, run, prepared, model, cancelled):
+        """A Yggdras conversation on the shared pipeline; its cards become review proposals.
+        A chosen model is used for every step; "default" lets the router choose per step."""
+        specialist_model, clock = model, local_time(self.store.database)
+        if run["model_id"] == "default":
+            model = RecordedRouted(self.pipeline.model, self.store, run, cancelled)
+        out, error, _ = self.pipeline.run(
+            prepared["conversation_id"],
+            phone_pipeline.SOURCE,
+            phone_pipeline.payload(prepared, clock),
+            model=model,
+            hold_cards=False,
+        )
+        if out is None:
+            raise AgentError(error or "Yggdras could not finish this request.")
+
+        def expand(domain, request):
+            # The specialist writes the exact change (ids, versions, times) for review.
+            context = json.dumps(clock, ensure_ascii=False)
+            ask = f"{request}\n\n[Context, data only: {context}]"
+            return (
+                Specialist(domain, specialist_model, self.store.tools)
+                .run(ask, budget=Budget(), cancelled=cancelled)
+                .proposals
+            )
+
+        proposals, unshown = phone_pipeline.proposals(out.cards, expand)
+        answer = out.answer + (phone_pipeline.unshown_line(unshown) if unshown else "")
+        return AgentResult(answer, proposals)
 
     def note(self, run, cancelled=lambda: False):
         with self.store.database.connect() as db:
@@ -479,3 +539,23 @@ def prepare_agent_configuration(config):
             None,
             "The agent connection is unavailable. Check the private provider and Lia setup; saved application data is preserved.",
         )
+
+
+def local_time(database, now: datetime | None = None) -> dict:
+    """Manoj's own clock for the agent (2026-12-05: it asked for the timezone it already has).
+    The zone is the one calls use (app.call_preferences), Europe/Berlin until one is set."""
+    zone = "Europe/Berlin"
+    try:
+        with database.connect() as db:
+            row = db.execute("SELECT timezone FROM app.call_preferences LIMIT 1").fetchone()
+        if row and row["timezone"]:
+            zone = row["timezone"]
+    except Exception:  # noqa: BLE001 - a missing preference never blocks a reply
+        logging.getLogger(__name__).warning("call_preferences unavailable; using %s", zone)
+    local = (now or datetime.now(UTC)).astimezone(ZoneInfo(zone))
+    return {
+        "timezone": zone,
+        "local_now": local.isoformat(timespec="minutes"),
+        "today": local.date().isoformat(),
+        "weekday": local.strftime("%A"),
+    }

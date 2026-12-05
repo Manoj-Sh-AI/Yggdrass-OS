@@ -18,6 +18,8 @@ const KIND: Record<
   "note.create": { icon: "book-open", label: "Save to your second brain" },
   "skill.create": { icon: "zap", label: "Add a skill of your own" },
   "skill.improve": { icon: "trending-up", label: "Improve a skill" },
+  "note.update": { icon: "edit-3", label: "Edit a note" },
+  "note.remove": { icon: "trash-2", label: "Delete a note" },
   "task.create": { icon: "check-circle", label: "New task" },
   "task.update": { icon: "edit-3", label: "Change task" },
   "task.execute": { icon: "check-circle", label: "Update task progress" },
@@ -58,6 +60,17 @@ export function describe(review: Review, timezone: string) {
     return {
       title: name.charAt(0).toUpperCase() + name.slice(1) || "A skill",
       detail: String(data.lesson || ""),
+    };
+  }
+  if (operation === "note.update" || operation === "note.remove") {
+    const lines = [
+      ...((data.add as string[]) || []).map((l) => `+ ${l}`),
+      ...((data.replace as { new: string }[]) || []).map((r) => `~ ${r.new}`),
+      ...((data.remove as string[]) || []).map((l) => `− ${l}`),
+    ];
+    return {
+      title: String(data.slug || "Note"),
+      detail: lines.join("\n").slice(0, 220),
     };
   }
   const current = review.current || {};

@@ -71,6 +71,12 @@ export function Chat({
   const [rename, setRename] = useState(false);
   const [title, setTitle] = useState("");
   const [route, setRoute] = useState(false);
+  // A new chat's agent and model, applied when the first message creates it (2026-12-05:
+  // the switcher sat hidden under "…"; now it is a chip above the composer).
+  const [pick, setPick] = useState<{
+    agent_id: string;
+    model_id: string;
+  } | null>(null);
   const [editing, setEditing] = useState<Message | null>(null);
   const [editText, setEditText] = useState("");
   // The skill for the next message: "/" in the composer, or a tap on the Skills page.
@@ -106,7 +112,10 @@ export function Chat({
     setCursor(found.next);
   }
   async function open(id: string) {
-    if (selected.current) drafts.current.set(selected.current, draft);
+    // Keep the draft of the chat being left. Not when re-opening the same chat: a new
+    // chat's first send opens it, and saving here brought the sent text back (2026-12-05).
+    if (selected.current && selected.current !== id)
+      drafts.current.set(selected.current, draft);
     selected.current = id;
     setError("");
     setLoading(true);
@@ -219,6 +228,21 @@ export function Chat({
       },
     );
     selected.current = value.conversation.id;
+    if (
+      pick &&
+      (pick.agent_id !== value.conversation.agent_id ||
+        pick.model_id !== value.conversation.model_id)
+    ) {
+      const routed = await api.chat<{ conversation: Conversation }>(
+        "conversation.route",
+        pick,
+        value.conversation.id,
+        value.conversation.version,
+      );
+      setPick(null);
+      return routed.conversation;
+    }
+    setPick(null);
     return value.conversation;
   }
   async function send() {
@@ -407,7 +431,7 @@ export function Chat({
                           ? "Saved. Not sent to an agent."
                           : request.state === "failed"
                             ? request.error || "Response failed."
-                            : "Response in progress…"}
+                            : `${conversation.agent_id === "lia" ? "Lia" : "Yggdras"} is working…`}
                       </Text>
                       {["queued", "streaming"].includes(request.state) && (
                         <BubbleAction
@@ -515,6 +539,23 @@ export function Chat({
             </Pressable>
           </View>
         )}
+        <RouteChip
+          agent={
+            catalog?.agents.find(
+              (a) =>
+                a.id ===
+                (conversation?.agent_id ?? pick?.agent_id ?? "yggdras"),
+            )?.name ?? "Yggdras"
+          }
+          model={
+            catalog?.models.find(
+              (m) =>
+                m.id ===
+                (conversation?.model_id ?? pick?.model_id ?? "default"),
+            )?.name ?? "Default"
+          }
+          onPress={() => setRoute(true)}
+        />
         <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
           <Pressable
             accessibilityRole="button"
@@ -789,12 +830,19 @@ export function Chat({
                   key={id}
                   title={`${model?.name || id}${!model?.available ? " · not connected" : ""}`}
                   primary={
-                    conversation?.agent_id === agent.id &&
-                    conversation?.model_id === id
+                    (conversation?.agent_id ?? pick?.agent_id ?? "yggdras") ===
+                      agent.id &&
+                    (conversation?.model_id ?? pick?.model_id ?? "default") ===
+                      id
                   }
                   disabled={busy}
                   onPress={() =>
                     void perform(async () => {
+                      if (!conversation) {
+                        setPick({ agent_id: agent.id, model_id: id });
+                        setRoute(false);
+                        return;
+                      }
                       await api.chat(
                         "conversation.route",
                         { agent_id: agent.id, model_id: id },
@@ -1046,6 +1094,44 @@ function BubbleAction({
       })}
     >
       <Text style={[styles.buttonText, { color }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/** The agent and model this chat talks to, always in view above the composer. */
+function RouteChip({
+  agent,
+  model,
+  onPress,
+}: {
+  agent: string;
+  model: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Talking to ${agent}, ${model}. Choose agent and model`}
+      onPress={onPress}
+      hitSlop={8}
+      style={({ pressed }) => ({
+        alignSelf: "flex-start",
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: radius.full,
+        borderWidth: 1,
+        borderColor: colors.buttonBorder,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Feather name="cpu" size={14} color={colors.muted} />
+      <Text style={[styles.subtitle, { color: colors.text }]}>
+        {agent} · {model}
+      </Text>
+      <Feather name="chevron-down" size={14} color={colors.muted} />
     </Pressable>
   );
 }

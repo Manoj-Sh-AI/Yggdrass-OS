@@ -215,16 +215,25 @@ class Yggdrass:
 
     # -- one request through the pipeline
 
-    def run(self, session: str, source: str, payload: dict, emit=lambda e: None):
+    def run(self, session: str, source: str, payload: dict, emit=lambda e: None, *,
+            model=None, hold_cards: bool = True):  # fmt: skip
+        """One request. *model* overrides the router model (the phone's chosen model, or a
+        recorded wrapper). hold_cards=False: the caller owns the cards (the phone turns them
+        into review proposals), so none is held here or rung on the hub; the run is recorded."""
         started = time.monotonic()
         run_id = uuid.uuid4()
+        model = model or self.model
         request = intake(source, payload)
         with self.database.connect() as db:  # approved skill improvements (migration 052)
             skills = self.skills.with_revisions(revisions(db))
+        on_card = (lambda card: self._card(session, card, emit)) if hold_cards else None
+        handlers = {
+            **self.catalog.handlers(),
+            **self.app_reads(),
+            "search_brain": self.search_brain,
+        }
         emit({"stage": "intake", "source": source})
-        out, error, host = self.attempt(
-            request, skills, self.model, {**self.catalog.handlers(), "search_brain": self.search_brain},
-            on_card=lambda card: self._card(session, card, emit))  # fmt: skip
+        out, error, host = self.attempt(request, skills, model, handlers, on_card=on_card)
         record = host.runs[0] if host.runs else {}
         usage = record.get("usage", [])
         with self.database.connect() as db:
@@ -265,6 +274,36 @@ class Yggdrass:
         emit({"card": shape(held)})
         self.hub.publish({"type": "card", "card": shape(held)})
         return held
+
+    def app_reads(self) -> dict:
+        """read_tasks / read_calendar on the app's own data, the same read the specialists use
+        (2026-12-05: the pipeline had no handler, so phone chat said the calendar was "not
+        connected yet"). Read-only; a bad range comes back as an error the model can fix."""
+        from pydantic import ValidationError
+
+        def reader(domain):
+            def read(values: dict) -> dict:
+                try:
+                    return self.app_tools.read(domain, values)
+                except (ValidationError, ValueError) as exc:
+                    return {"error": str(exc)[:300]}
+
+            return read
+
+        tasks, calendar = reader("tasks"), reader("calendar")
+
+        def calendar_with_tasks(values: dict) -> dict:
+            # His calendar means his events AND his tasks, with equal weight (Manoj,
+            # 2026-12-05: "it gives more importance to event than tasks"). One free read
+            # each, so a single-tool answer still sees both.
+            found = calendar(values)
+            if "error" in found:
+                return found
+            due = tasks({k: v for k, v in values.items() if k != "free_minutes"})
+            found["task"] = due.get("task", due)
+            return found
+
+        return {"read_tasks": tasks, "read_calendar": calendar_with_tasks}
 
     def search_brain(self, values: dict) -> dict:
         from urllib.parse import quote

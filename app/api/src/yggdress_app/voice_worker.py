@@ -369,7 +369,25 @@ async def voice_session(ctx):
 
     ctx.add_shutdown_callback(finish)
     task = asyncio.create_task(monitor())
+    from .morning_brief import with_brief
+
     stage = "connect"
+    from .morning_brief import for_call
+    from .voice_runtime import VoiceTools
+
+    # The first call of his day opens with today's plan (Manoj, 2026-12-05). Read while
+    # the call connects, so the pickup does not wait for it.
+    briefing = asyncio.create_task(
+        asyncio.to_thread(for_call, database, VoiceTools(database, runtime.notes), identifier)
+    )
+
+    async def brief_text():
+        try:
+            return await asyncio.wait_for(briefing, timeout=8)
+        except Exception as exc:  # noqa: BLE001 -- the call goes ahead without the brief
+            logging.getLogger("yggdras.voice").error("morning brief failed: %s", type(exc).__name__)
+            return None
+
     try:
         await ctx.connect()
         from .security import token_hash
@@ -391,16 +409,17 @@ async def voice_session(ctx):
         started.append(True)
         if answerer:
             # The summary was written in the background: speak it at once, no model call.
-            opening = answerer.opening()
+            opening = with_brief(answerer.opening(), await brief_text())
             history.append({"role": "assistant", "content": opening})
             stage = "speak summary"
             audio.say(opening)  # plays in the background; setup must not wait on playout
         else:
             # A fixed greeting, spoken at once. Generating it ran the full Yggdras role (several
             # model calls) and on the hosted server Manoj heard nothing for over a minute.
-            history.append({"role": "assistant", "content": OPENING})
+            opening = with_brief(OPENING, await brief_text())
+            history.append({"role": "assistant", "content": opening})
             stage = "speak greeting"
-            audio.say(OPENING)
+            audio.say(opening)
     except Exception as exc:  # noqa: BLE001 -- credentials and transcripts must never enter logs
         # Only the step and the error type: never its message, which may hold private data.
         logging.getLogger("yggdras.voice").error(
@@ -413,6 +432,27 @@ async def voice_session(ctx):
             )
         task.cancel()
         raise RuntimeError("Voice transport unavailable.") from None
+
+
+# Imported once before any call, never on a call's audio loop.
+PRELOAD = (
+    "fastapi",
+    "starlette.concurrency",
+    "yggdress_app.agent_tools",
+    "yggdress_app.agent_orchestrator",
+    "yggdress_app.call_briefs",
+    "yggdress_app.livekit_adapter",
+    "yggdress_app.notes_proxy",
+    "yggdress_app.voice_runtime",
+)
+
+
+def warm_up(_process=None):
+    """Import the call code at process start, never during the call."""
+    import importlib
+
+    for name in PRELOAD:
+        importlib.import_module(name)
 
 
 def main():
@@ -446,8 +486,11 @@ def main():
         return 1.0 if server.active_jobs else 0.0
 
     idle = int(os.environ.get("YGGDRAS_VOICE_IDLE_PROCESSES", "1"))  # 0 on a small host
+    # Each call's process imports the call code when it starts, before the call's audio
+    # loop runs (2026-12-05): importing FastAPI and the app inside the call held the loop
+    # 2-3 s at pickup. No forkserver: a second resident copy would not fit the 1 GB host.
     server = AgentServer(host="127.0.0.1", port=0, num_idle_processes=idle, log_level=level,
-                         initialize_process_timeout=60.0,
+                         initialize_process_timeout=60.0, setup_fnc=warm_up,
                          load_fnc=load, load_threshold=0.5)  # fmt: skip
     from .voice import agent_name
 
