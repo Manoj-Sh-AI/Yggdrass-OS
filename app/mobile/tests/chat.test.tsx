@@ -6,9 +6,28 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { Chat } from "../src/chat";
-import { api } from "../src/api";
+import { api, request } from "../src/api";
+import { pickSkill } from "../src/skill-picker";
 
 jest.mock("../src/api", () => ({
+  request: jest.fn(async () => [
+    {
+      name: "deep-research",
+      description: "Research one topic.",
+      domains: ["brain"],
+      area: "memory",
+      cadence: "on-demand",
+      input: "topic",
+    },
+    {
+      name: "morning-brief",
+      description: "The start of the day.",
+      domains: [],
+      area: "productivity",
+      cadence: "scheduled",
+      schedule: "daily first-call",
+    },
+  ]),
   api: {
     conversations: jest.fn(),
     catalog: jest.fn(),
@@ -133,4 +152,48 @@ test("chat opens on a new chat and the first message creates the conversation", 
       conversation.id,
     ),
   );
+});
+
+// Phase 2 (2026-12-05): "/" lists skills; the chosen one is sent as `skill` and asks for its input.
+test('typing "/" lists skills and the chosen one travels with the message', async () => {
+  await openChat();
+  (api.chat as jest.Mock).mockResolvedValue({});
+  fireEvent.changeText(screen.getByLabelText("Message"), "/dee");
+  fireEvent.press(await screen.findByLabelText("Use Deep research"));
+  expect(request).toHaveBeenCalledWith("yggdras/skills");
+  expect(screen.queryByLabelText("Use Morning brief")).toBeNull();
+  expect(screen.getByText("Using Deep research")).toBeTruthy();
+  expect(screen.getByPlaceholderText("Your topic")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Message"), "Swimming");
+  fireEvent.press(screen.getByLabelText("Save message"));
+  await waitFor(() =>
+    expect(api.chat).toHaveBeenCalledWith(
+      "message.send",
+      {
+        content: "Swimming",
+        attachment_ids: [],
+        deliver: false,
+        skill: "deep-research",
+      },
+      conversation.id,
+    ),
+  );
+  expect(screen.queryByText("Using Deep research")).toBeNull();
+});
+
+test("a skill picked on the Skills page is ready in the composer", async () => {
+  await openChat();
+  act(() =>
+    pickSkill({
+      name: "morning-brief",
+      description: "The start of the day.",
+      domains: [],
+      cadence: "scheduled",
+      schedule: "daily first-call",
+    }),
+  );
+  expect(screen.getByText("Using Morning brief")).toBeTruthy();
+  expect(screen.getByDisplayValue("Morning brief")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Remove skill"));
+  expect(screen.queryByText("Using Morning brief")).toBeNull();
 });

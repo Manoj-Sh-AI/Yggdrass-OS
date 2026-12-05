@@ -39,7 +39,8 @@ export type Connector = {
   tool_count?: number;
 };
 export type { Skill };
-type SkillDetail = Skill & { instructions: string };
+/** `experience`: the lessons of the improvements Manoj approved (weekly cycle, Phase 5). */
+type SkillDetail = Skill & { instructions: string; experience?: string[] };
 type Folder = { value: string; name: string };
 
 export const humanize = (name: string) => {
@@ -451,6 +452,19 @@ export function Skills({
                 {open.instructions}
               </Text>
             </Panel>
+            {!!open.experience?.length && (
+              <Panel>
+                <Text style={styles.label}>Experience</Text>
+                {open.experience.map((lesson, i) => (
+                  <Text
+                    key={i}
+                    style={[styles.text, { fontSize: text.sm.fontSize }]}
+                  >
+                    {`• ${lesson}`}
+                  </Text>
+                ))}
+              </Panel>
+            )}
           </>
         )}
       </Sheet>
