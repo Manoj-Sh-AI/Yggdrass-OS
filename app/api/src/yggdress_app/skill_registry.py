@@ -18,6 +18,8 @@ joins the two and a file name always wins on a clash. A user skill unlocks no to
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -157,15 +159,58 @@ def merge(files: dict[str, SkillCard], rows: list[dict]) -> dict[str, SkillCard]
     return out
 
 
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def revisions(db) -> dict[str, list[dict]]:
+    """Approved skill improvements (app.skill_revisions, migration 052), oldest first."""
+    out: dict[str, list[dict]] = {}
+    for row in db.execute("SELECT skill,body,lesson,evidence->>'source_sha' AS source FROM "
+                          "app.skill_revisions ORDER BY id").fetchall():  # fmt: skip
+        out.setdefault(row["skill"], []).append(dict(row))
+    return out
+
+
+def experience(body: str, lessons: list[str]) -> str:
+    """Instructions with the lessons Manoj approved, as the skill's EXPERIENCE."""
+    if not lessons:
+        return body
+    return body + "\n\n## Experience\n" + "\n".join(f"- {line}" for line in lessons)
+
+
 @dataclass
 class SkillRegistry:
     folder: Path = FOLDER
     cards: dict[str, SkillCard] = field(init=False)
     loads: dict[str, int] = field(init=False, default_factory=dict)  # body reads, per skill
     _bodies: dict[str, str] = field(init=False, default_factory=dict)
+    revised: dict[str, list[dict]] = field(init=False, default_factory=dict)
 
     def __post_init__(self):
         self.cards = scan(self.folder)
+
+    def with_revisions(self, revised: dict[str, list[dict]]) -> SkillRegistry:
+        """This registry with approved revisions applied (one run's or one probe's view)."""
+        view = copy.copy(self)
+        view.revised = revised
+        return view
+
+    def current(self, name: str, reviewed: str) -> tuple[str, list[str]]:
+        """The newest revision's body and every lesson, from revisions made against this
+        reviewed body. If a pull request changed the file since, they no longer apply."""
+        chain = [r for r in self.revised.get(name, []) if r["source"] == sha(reviewed)]
+        return (chain[-1]["body"] if chain else reviewed), [r["lesson"] for r in chain]
+
+    def reviewed(self, name: str, rows: list[dict]) -> str | None:
+        """The reviewed body (the file, or the approved user-skill row), never counted as a
+        task loading it."""
+        card = merge(self.cards, rows).get(name)
+        if card is None:
+            return None
+        if card.path is None:
+            return next(r["body"] for r in rows if r["name"] == name)
+        return card.path.read_text(encoding="utf-8").split(FENCE, 2)[2].strip()
 
     def index(self, names=None) -> str:
         """The skill index Yggdras gets at startup: names and descriptions only."""
@@ -185,7 +230,7 @@ class SkillRegistry:
             text = card.path.read_text(encoding="utf-8")
             self._bodies[name] = text.split(FENCE, 2)[2].strip()
             self.loads[name] = self.loads.get(name, 0) + 1
-        return self._bodies[name]
+        return experience(*self.current(name, self._bodies[name]))
 
     def domains(self, name: str) -> tuple[str, ...]:
         card = self.cards.get(name)
@@ -207,7 +252,8 @@ class SkillRegistry:
         row = next((r for r in rows if r["name"] == name), None)
         if row is None or name not in merge({}, [row]):
             return None
-        return {"name": name, "instructions": row["body"], "unlocks": []}
+        return {"name": name, "instructions": experience(*self.current(name, row["body"])),
+                "unlocks": []}  # fmt: skip
 
 
 _REGISTRY: SkillRegistry | None = None

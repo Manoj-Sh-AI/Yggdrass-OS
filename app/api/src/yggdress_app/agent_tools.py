@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from psycopg import sql
+from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
 from .planning import LOCK, command_result, history, refresh_reminders, update
@@ -51,6 +52,18 @@ class SkillDraft(Model):
         return self
 
 
+class SkillImprovement(Model):
+    """A small change to one skill's instructions from the weekly improvement cycle
+    (rationale/decisions/20261205-skill-improvement-loop.md). It becomes a row in
+    app.skill_revisions only when Manoj approves the card."""
+
+    skill: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    body: str = Field(min_length=1, max_length=20000)
+    lesson: str = Field(min_length=1, max_length=200, pattern=r"^[^\n]+$")
+    source_sha: str = Field(pattern=r"^[0-9a-f]{64}$")  # the reviewed body it started from
+    evidence: dict = Field(default_factory=dict)  # run ids, diff, comparison, cost
+
+
 SKILL_TOOL = {
     "name": "propose_skill",
     "description": (
@@ -82,6 +95,7 @@ class Proposal(Model):
         "block.remove",
         "note.create",
         "skill.create",
+        "skill.improve",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
@@ -97,8 +111,10 @@ class Proposal(Model):
             if self.id is not None or self.version is not None:
                 raise ValueError("Creation cannot identify an existing item.")
             return self
-        if self.operation == "skill.create":
-            SkillDraft.model_validate(self.data)
+        if self.operation in ("skill.create", "skill.improve"):
+            (SkillDraft if self.operation == "skill.create" else SkillImprovement).model_validate(
+                self.data
+            )
             if self.id is not None or self.version is not None:
                 raise ValueError("Creation cannot identify an existing item.")
             return self
@@ -378,6 +394,16 @@ class ApplicationTools:
             if not added:
                 raise HTTPException(409, f"You already have a skill named {skill.name!r}.")
             return {"skill": skill.name}
+        if proposal.operation == "skill.improve":
+            # Add-only (migration 052): the newest revision is the skill's body from now on.
+            change = SkillImprovement.model_validate(proposal.data)
+            db.execute(
+                "INSERT INTO app.skill_revisions(skill,body,lesson,evidence) VALUES (%s,%s,%s,%s)",
+                (change.skill, change.body, change.lesson,
+                 Jsonb({**change.evidence, "source_sha": change.source_sha,
+                        "proposal": str(key)})),
+            )  # fmt: skip
+            return {"skill": change.skill, "lesson": change.lesson}
         db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         current = self.inspect(proposal, db)
         values = {"key": key, "id": proposal.id, "version": proposal.version, "data": proposal.data}
@@ -402,6 +428,8 @@ class ApplicationTools:
 
 
 def allowed(agent, proposal):
-    if (agent == "tasks") != proposal.operation.startswith("task."):
+    if (agent == "tasks") != proposal.operation.startswith("task.") or (
+        proposal.operation.startswith("skill.")  # skills come from skill-creator or the cycle
+    ):
         raise ValueError("The proposed operation is outside this specialist's domain.")
     return proposal

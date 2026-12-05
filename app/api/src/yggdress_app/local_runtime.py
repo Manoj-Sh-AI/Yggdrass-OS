@@ -636,6 +636,10 @@ def serve(home, hosted=False):
             application.state.calls,
             application.state.routine_lia,
         )
+        from .skill_flags import weekly
+
+        # The weekly skill-improvement cycle (rationale/decisions/20261205-skill-improvement-loop.md).
+        routine_worker.weekly = weekly(application.state.yggdras)
         if agent_config:
             from .call_briefs import BriefPreparer
 
