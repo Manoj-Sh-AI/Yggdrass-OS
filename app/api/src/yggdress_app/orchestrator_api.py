@@ -215,22 +215,27 @@ class Yggdrass:
 
     # -- one request through the pipeline
 
-    def run(self, session: str, source: str, payload: dict, emit=lambda e: None):
+    def run(self, session: str, source: str, payload: dict, emit=lambda e: None, *,
+            model=None, hold_cards: bool = True):  # fmt: skip
+        """One request. *model* overrides the router model (the phone's chosen model, or a
+        recorded wrapper). hold_cards=False: the caller owns the cards (the phone turns them
+        into review proposals), so none is held here or rung on the hub; the run is recorded."""
         started = time.monotonic()
         run_id = uuid.uuid4()
+        model = model or self.model
         request = intake(source, payload)
         handlers = {**self.catalog.handlers(), "search_brain": self.search_brain}
-        host = Host(self.skills, self.registry, handlers=handlers,
-                    on_card=lambda card: self._card(session, card, emit),
+        on_card = (lambda card: self._card(session, card, emit)) if hold_cards else None
+        host = Host(self.skills, self.registry, handlers=handlers, on_card=on_card,
                     lessons=self.lessons)  # fmt: skip
-        ygg = Yggdras(self.model, host, _Lia(self.notes))
+        ygg = Yggdras(model, host, _Lia(self.notes))
         steps = ygg.handle(request, skills=self.skills,
                            belt_for=lambda: Toolbelt(self.registry, self.skills),
                            checker=Checker(self.sensitive()))  # fmt: skip
         emit({"stage": "intake", "source": source})
         error = ""
         try:
-            out = drive(steps, self.model, host, _Lia(self.notes))
+            out = drive(steps, model, host, _Lia(self.notes))
         except Exception as exc:  # noqa: BLE001 - the user sees a plain message, never a trace
             out, error = None, str(exc)[:500] or "Yggdras could not finish this request."
         record = host.runs[0] if host.runs else {}
