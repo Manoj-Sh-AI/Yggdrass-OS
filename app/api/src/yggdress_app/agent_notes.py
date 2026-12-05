@@ -115,3 +115,39 @@ def propose(values: dict, now=lambda: datetime.now(UTC)) -> Proposal:
         data={"slug": slug, "text": text},
         explanation=f"Save “{_one_line(body.title)}” to your second brain.",
     )
+
+
+class ChangeRequest(Model):
+    slug: str = Field(min_length=1, max_length=200)
+    add: list[str] = Field(default_factory=list, max_length=20)
+    replace: list[dict] = Field(default_factory=list, max_length=20)
+    remove: list[str] = Field(default_factory=list, max_length=20)
+    delete: bool = False
+    title: str = Field(default="", max_length=180)
+
+
+CHANGE_TOOL = {
+    "name": "change_note",
+    "description": (
+        "Edit or delete one existing brain note when Manoj asks (Manoj, 2026-12-05). Ask Lia "
+        "first for the note's slug and its exact fact lines. add: new fact lines; replace: "
+        "[{old, new}] with old copied exactly; remove: exact fact lines to drop; delete: true "
+        "to delete the whole note. It becomes a card he approves; nothing changes before that."
+    ),
+    "input_schema": ChangeRequest.model_json_schema(),
+}
+
+
+def propose_change(values: dict) -> Proposal:
+    body = ChangeRequest.model_validate(values)
+    name = _one_line(body.title) or body.slug
+    if body.delete:
+        return Proposal(operation="note.remove", data={"slug": body.slug},
+                        explanation=f"Delete the note “{name}” from your second brain.")  # fmt: skip
+    data = {"slug": body.slug, "add": body.add, "replace": body.replace, "remove": body.remove}
+    parts = [f"add {len(body.add)}" if body.add else "",
+             f"change {len(body.replace)}" if body.replace else "",
+             f"remove {len(body.remove)}" if body.remove else ""]  # fmt: skip
+    what = ", ".join(p for p in parts if p) or "edit"
+    return Proposal(operation="note.update", data=data,
+                    explanation=f"Edit the note “{name}”: {what} fact line(s).")  # fmt: skip
