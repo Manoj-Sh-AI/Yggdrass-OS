@@ -12,7 +12,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { color, radius, space, text, touchMin, weight } from "./tokens";
+import { color, kind, radius, space, text, touchMin, weight } from "./tokens";
 import {
   callApi,
   callCommand,
@@ -681,7 +681,7 @@ export function Calls() {
               <Feather
                 name={look.icon}
                 size={20}
-                color={look.tone || colors.muted}
+                color={look.tone || kind.call}
               />
               <View
                 style={{

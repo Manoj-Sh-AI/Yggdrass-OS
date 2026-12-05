@@ -5,6 +5,7 @@ import { dayKey } from "./dates";
 import { Button, ErrorText, Field, Panel, Sheet, colors, styles } from "./ui";
 import { useWorkspace } from "./workspace";
 import type { Snapshot } from "./types";
+import { kind } from "./tokens";
 
 export type Routine = Snapshot["routines"][number];
 type Goal = Snapshot["goals"][number];
@@ -299,6 +300,8 @@ export function PlanningLibrary({
         <Button
           key={r.id}
           title={`${r.title}${r.active ? "" : " · paused"}`}
+          icon="repeat"
+          iconColor={kind.routine}
           accessibilityLabel={`Edit routine ${r.title}`}
           onPress={() => setRoutine(r)}
         />
