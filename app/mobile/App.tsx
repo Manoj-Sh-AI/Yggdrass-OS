@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Alert,
+  AppState,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -11,6 +12,7 @@ import {
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { api, onSessionExpired, restore, session, signIn } from "./src/api";
+import { syncTimezone } from "./src/call-api";
 import { CallProvider, Calls, useCalls } from "./src/call-ui";
 import { useSelfUpdate } from "./src/self-update";
 import { Calendar } from "./src/calendar";
@@ -90,13 +92,20 @@ function Warmup({ onWarm }: { onWarm: (tabs: Tab[]) => void }) {
       60000,
       { persist: true },
     ).catch(() => {});
+    void syncTimezone().catch(() => {});
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void syncTimezone().catch(() => {});
+    });
     const timer = setTimeout(
       // Not the graph: its page, loaded while hidden (0×0), grew GPU memory until Android
       // killed the app (2026-12-04, measured with dumpsys meminfo). It loads on first open.
       () => onWarm(["tasks", "calendar", "notes"]),
       2500,
     );
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timezone]);
   return null;
