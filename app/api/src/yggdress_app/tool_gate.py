@@ -136,7 +136,8 @@ def default_registry() -> ToolRegistry:
              frozenset({WRITE})),
         Tool("read_calendar", "calendar", "Read Manoj's events, date items, availability and "
              "task blocks between start and end (YYYY-MM-DD, at most 62 days apart). Leave "
-             "query empty to list everything; free_minutes also returns free slots.",
+             "query empty to list everything; free_minutes also returns free slots. Also "
+             "returns his tasks due in the range: give events and tasks equal weight.",
              READ_RANGE_FREE),
         Tool("propose_calendar_change", "calendar", "Propose one calendar change for review. "
              "It is not saved until Manoj approves.", _schema({"request": TEXT}, ["request"]),

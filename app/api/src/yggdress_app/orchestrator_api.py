@@ -285,7 +285,20 @@ class Yggdrass:
 
             return read
 
-        return {"read_tasks": reader("tasks"), "read_calendar": reader("calendar")}
+        tasks, calendar = reader("tasks"), reader("calendar")
+
+        def calendar_with_tasks(values: dict) -> dict:
+            # His calendar means his events AND his tasks, with equal weight (Manoj,
+            # 2026-12-05: "it gives more importance to event than tasks"). One free read
+            # each, so a single-tool answer still sees both.
+            found = calendar(values)
+            if "error" in found:
+                return found
+            due = tasks({k: v for k, v in values.items() if k != "free_minutes"})
+            found["task"] = due.get("task", due)
+            return found
+
+        return {"read_tasks": tasks, "read_calendar": calendar_with_tasks}
 
     def search_brain(self, values: dict) -> dict:
         from urllib.parse import quote
