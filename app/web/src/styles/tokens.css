@@ -55,6 +55,11 @@
   --success-text: #7ab948;
   --warning-surface: #483a0f;
   --warning-text: #d1a041;
+  /* Item kinds (Manoj, 2026-12-05) [cited]: Okabe-Ito colour-blind-safe set. Tasks stay
+     neutral. Always paired with a kind icon or label, never colour alone. */
+  --kind-event: #56b4e9;
+  --kind-routine: #009e73;
+  --kind-call: #cc79a7;
   --info-ring: color-mix(in oklab, var(--info-text) 50%, transparent);
   --danger-ring: color-mix(in oklab, var(--danger-text) 50%, transparent);
   --success-ring: color-mix(in oklab, var(--success-text) 50%, transparent);
