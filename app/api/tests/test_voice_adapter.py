@@ -260,3 +260,82 @@ def test_the_call_loop_never_waits_on_the_database_and_the_heartbeat_survives_a_
     heartbeat = main.split("async def heartbeat():")[1].split("def on_registered")[0]
     assert heartbeat.index("try:") < heartbeat.index("asyncio.to_thread(beat)")
     assert "except Exception" in heartbeat
+
+
+def test_every_call_turn_knows_the_date_and_time_on_manojs_clock():
+    """2026-12-05: asked for today's calendar on a call, Yggdras read 29 November and did
+    not know the time."""
+    from datetime import UTC, datetime
+
+    from yggdress_app.voice_runtime import right_now
+
+    said = right_now("Europe/Berlin", datetime(2026, 12, 5, 1, 50, tzinfo=UTC))
+    assert "Saturday 05 December 2026, 02:50" in said and "today is 2026-12-05" in said
+    assert "never ask for the date or timezone" in said
+
+
+def test_a_call_remembers_everything_said_until_it_ends():
+    """2026-12-05: the call agent needs a working memory for the whole call. It used to
+    see only the last four exchanges."""
+    from yggdress_app.voice_runtime import call_memory
+
+    turns = [{"role": "user", "content": f"turn {n}"} for n in range(40)]
+    assert call_memory(turns) == turns  # a normal call is kept whole
+    long = [{"role": "user", "content": "x" * 5000} for _ in range(5)]
+    kept = call_memory(long, limit=12000)
+    assert kept == long[-2:]  # only past the size limit do the oldest turns go
+    assert call_memory([{"role": "user", "content": "y" * 20000}], limit=100)  # newest stays
+
+
+def test_yggdras_on_a_reminder_call_hears_what_was_said_before_the_hand_off():
+    from yggdress_app.voice_worker import CallYggdras
+
+    seen = []
+
+    class Runtime:
+        def turn(self, call_id, text, history):
+            seen.append(list(history))
+            return "ok"
+
+    call = [{"role": "assistant", "content": "Your swim is at six."},
+            {"role": "user", "content": "Thanks."}]  # fmt: skip
+    yggdras = CallYggdras(Runtime(), "call", call)
+    assert yggdras.turn("move it to seven") == "ok"
+    assert seen[0] == call
+    assert len(call) == 2  # the call adds this turn itself; never twice
+
+
+def test_a_call_gets_todays_agenda_from_free_code_in_local_time():
+    """2026-12-05: replies were slow; 'what's on today' took four model calls in a row.
+    The agenda is read by code, so one model call can answer it."""
+    from datetime import UTC, date, datetime
+
+    from yggdress_app.voice_runtime import agenda
+
+    asked = []
+
+    class Tools:
+        def read(self, agent, values):
+            asked.append((agent, values["start"], values["end"]))
+            if agent == "calendar":
+                return {"event": {"items": [
+                    {"title": "Swim", "starts_at": "2026-12-05T17:00:00+00:00",
+                     "ends_at": "2026-12-05T18:00:00+00:00"},
+                    {"title": "Dentist", "starts_at": "2026-12-05T08:00:00+00:00",
+                     "ends_at": "2026-12-05T09:00:00+00:00"},
+                    {"title": "Gone", "starts_at": "2026-12-05T10:00:00+00:00",
+                     "ends_at": "2026-12-05T11:00:00+00:00", "cancelled": True}]}}  # fmt: skip
+            return {"task": {"items": [
+                {"title": "Pay rent", "due_date": "2026-12-01", "done": False},
+                {"title": "Old", "due_date": "2026-12-02", "done": True},
+                {"title": "Call mum", "due_date": "2026-12-05", "done": False}]}}  # fmt: skip
+
+    out = agenda(Tools(), "Europe/Berlin", datetime(2026, 12, 4, 23, 30, tzinfo=UTC))
+    assert out["today"] == "2026-12-05"  # 00:30 in Berlin is already the 5th
+    assert asked[0] == ("calendar", date(2026, 12, 5), date(2026, 12, 6))
+    assert [e["title"] for e in out["events"]] == ["Dentist", "Swim"]
+    assert out["events"][0]["starts"] == "Sat 05 Dec 09:00"
+    assert [(t["title"], t["overdue"]) for t in out["open_tasks"]] == [
+        ("Pay rent", True),
+        ("Call mum", False),
+    ]

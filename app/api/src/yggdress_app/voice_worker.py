@@ -21,24 +21,31 @@ def configured(home):
 
 
 class CallYggdras:
-    """The full Yggdras role, bound to one reminder call and its own short history."""
+    """The full Yggdras role, bound to one reminder call.
 
-    def __init__(self, runtime, call_id):
-        self.runtime, self.call_id, self.history = runtime, call_id, []
+    Given the call's own history (the list the call adds every turn to), Yggdras hears the
+    whole call so far, including what was said before the hand-off (Manoj, 2026-12-05: the
+    call agent needs a working memory until the call ends). Without it, it keeps its own."""
+
+    def __init__(self, runtime, call_id, history=None):
+        self.runtime, self.call_id = runtime, call_id
+        self.shared = history is not None
+        self.history = history if history is not None else []
 
     def pending(self):
         return bool(self.runtime.pending(self.call_id))
 
     def turn(self, text):
         answer = self.runtime.turn(self.call_id, text, self.history)
-        self.history += [
-            {"role": "user", "content": text},
-            {"role": "assistant", "content": answer},
-        ]
+        if not self.shared:  # the call adds this turn to a shared history itself
+            self.history += [
+                {"role": "user", "content": text},
+                {"role": "assistant", "content": answer},
+            ]
         return answer
 
 
-def reminder_answerer(database, runtime, agent_config, call_id):
+def reminder_answerer(database, runtime, agent_config, call_id, call_history=None):
     """The fast answerer for the newest reminder on this call (the one that rang it, or one
     announced into it), or None for a call Manoj started. If the background briefing is
     missing or failed, a plain one is built from the item; end check-ins never use one."""
@@ -98,7 +105,7 @@ def reminder_answerer(database, runtime, agent_config, call_id):
     return Answerer(
         database, call_id, schedule, brief, agent_config["model_factory"](BRIEF_MODEL),
         lookup=partial(ask_lia, agent_config.get("lia"), runtime.notes, brief.title),
-        yggdras=CallYggdras(runtime, call_id),
+        yggdras=CallYggdras(runtime, call_id, call_history),
         follow_up=follow_up,
         previous=previous,
         history=history,
@@ -218,7 +225,7 @@ async def voice_session(ctx):
 
     # A reminder call (rung by a schedule) answers from its prepared briefing: fast.
     # A call Manoj starts himself uses the full Yggdras role until a reminder is announced.
-    answerer = reminder_answerer(database, runtime, agent_config, identifier)
+    answerer = reminder_answerer(database, runtime, agent_config, identifier, history)
 
     def hang_up():
         # Let the goodbye play, then end the call; finish() records it and tells clients.
@@ -246,7 +253,7 @@ async def voice_session(ctx):
         if not fresh or not started:
             return None
         announced.update(r["id"] for r in fresh)
-        focus = reminder_answerer(database, runtime, agent_config, identifier)
+        focus = reminder_answerer(database, runtime, agent_config, identifier, history)
         if focus is None:
             return None
         call_llm.answerer = focus
