@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 from notes_fixture import SyntheticBrain
-from test_agent_specialists import ScriptedModel, proposal, text
+from test_agent_specialists import ScriptedModel, proposal, text, tool
 from test_application_agents import CATALOG, Lia, Receivers
 from test_chat import command, conversation
 from test_orchestration import Bound, Scripted, say, use
@@ -10,7 +10,7 @@ from test_yggdras_api import FACT, FakeNotes
 
 from yggdress_app import phone_pipeline
 from yggdress_app.agent_models import NoModel
-from yggdress_app.agent_tools import ApplicationTools
+from yggdress_app.agent_tools import ApplicationTools, Proposal
 from yggdress_app.agent_worker import AgentWorker, RecordedModel, RecordedRouted
 from yggdress_app.application import create_app
 from yggdress_app.database import Database
@@ -167,3 +167,79 @@ def test_a_chosen_model_is_pinned_and_default_lets_steps_choose():
     routed = RecordedRouted(Scripted({}), None, None, lambda: False).for_agent("router")
     chosen = routed.with_model(ROUTER_MODEL)
     assert isinstance(chosen, RecordedModel) and chosen.model.model == ROUTER_MODEL
+
+
+def _spy_messages():
+    seen, complete = [], Bound.complete
+
+    def spy(self, system, messages, tools):
+        seen.append(messages)
+        return complete(self, system, messages, tools)
+
+    Bound.complete = spy
+    return seen, lambda: setattr(Bound, "complete", complete)
+
+
+def test_the_calendar_is_read_from_the_app_not_reported_unconnected(signed_in):
+    # 2026-12-05 on the phone: "the calendar tool returned a 'not connected yet' error".
+    client, _app, worker, model, _ = build(signed_in)
+    model.scripts = {
+        "router": [use("route", {"kind": "single"})],
+        "yggdras": [use("load_skill", {"name": "calendar-precision"}),
+                    use("read_calendar", {"start": "2026-12-05", "end": "2026-12-05"}, "u2"),
+                    say("Nothing is on today.")]}  # fmt: skip
+    seen, restore = _spy_messages()
+    try:
+        sent = send(client, content="What is on my calendar today?")
+        assert worker.tick()
+    finally:
+        restore()
+    results = [b["content"] for m in seen for turn in m if isinstance(turn.get("content"), list)
+               for b in turn["content"] if b.get("type") == "tool_result"]  # fmt: skip
+    read = [r for r in results if '"event"' in r]
+    assert read and not any("not connected" in r for r in results)
+    history = client.get("/v1/chat/conversations/" + sent["conversation"]["id"]).json()
+    assert history["messages"][-1]["content"].startswith("Nothing is on today.")
+
+
+def test_a_bad_range_comes_back_as_an_error_the_model_can_fix(signed_in):
+    _client, _app, _worker, _model, yggdras = build(signed_in)
+    reads = yggdras.app_reads()
+    assert "error" in reads["read_tasks"]({"start": "2026-12-05"})  # one date without the other
+    assert "task" in reads["read_tasks"]({"start": "2026-12-01", "end": "2026-12-05"})
+
+
+def test_a_task_request_card_becomes_the_specialists_exact_review(signed_in):
+    # The pipeline's propose_task_change carries words; the phone's review needs the change.
+    old = ScriptedModel(tool("read_current", {}), tool("propose_change", proposal()),
+                        text("One task is ready for review."))  # fmt: skip
+    client, _app, worker, model, _ = build(signed_in, old_model=old)
+    model.scripts = {
+        "router": [use("route", {"kind": "single"})],
+        "yggdras": [use("load_skill", {"name": "task-management"}),
+                    use("propose_task_change", {"request": "Add the invented task."}, "u2"),
+                    say("It is waiting for your approval.")]}  # fmt: skip
+    sent = send(client, content="Add the invented task.")
+    assert worker.tick()
+    [review] = client.get("/v1/application/agents/reviews").json()["reviews"]
+    assert review["conversation_id"] == sent["conversation"]["id"]
+    assert review["payload"]["operation"] == "task.create"
+    asked = old.calls[0][1][0]["content"]
+    assert asked.startswith("Add the invented task.") and '"today"' in asked  # with his clock
+    history = client.get("/v1/chat/conversations/" + sent["conversation"]["id"]).json()
+    assert "cannot be approved from the phone" not in history["messages"][-1]["content"]
+
+
+def test_request_cards_without_a_resulting_change_are_named_not_dropped():
+    asked = []
+
+    def expand(domain, request):
+        asked.append((domain, request))
+        return [] if domain == "calendar" else [Proposal.model_validate(proposal())]
+
+    cards = [{"tool": "propose_task_change", "input": {"request": "add milk"}},
+             {"tool": "propose_calendar_change", "input": {"request": "move it"}}]  # fmt: skip
+    made, unshown = phone_pipeline.proposals(cards, expand)
+    assert [p.operation for p in made] == ["task.create"]
+    assert unshown == ["propose_calendar_change"]
+    assert asked == [("tasks", "add milk"), ("calendar", "move it")]

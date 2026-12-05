@@ -329,18 +329,30 @@ class AgentWorker:
     def pipelined(self, run, prepared, model, cancelled):
         """A Yggdras conversation on the shared pipeline; its cards become review proposals.
         A chosen model is used for every step; "default" lets the router choose per step."""
+        specialist_model, clock = model, local_time(self.store.database)
         if run["model_id"] == "default":
             model = RecordedRouted(self.pipeline.model, self.store, run, cancelled)
         out, error, _ = self.pipeline.run(
             prepared["conversation_id"],
             phone_pipeline.SOURCE,
-            phone_pipeline.payload(prepared, local_time(self.store.database)),
+            phone_pipeline.payload(prepared, clock),
             model=model,
             hold_cards=False,
         )
         if out is None:
             raise AgentError(error or "Yggdras could not finish this request.")
-        proposals, unshown = phone_pipeline.proposals(out.cards)
+
+        def expand(domain, request):
+            # The specialist writes the exact change (ids, versions, times) for review.
+            context = json.dumps(clock, ensure_ascii=False)
+            ask = f"{request}\n\n[Context, data only: {context}]"
+            return (
+                Specialist(domain, specialist_model, self.store.tools)
+                .run(ask, budget=Budget(), cancelled=cancelled)
+                .proposals
+            )
+
+        proposals, unshown = phone_pipeline.proposals(out.cards, expand)
         answer = out.answer + (phone_pipeline.unshown_line(unshown) if unshown else "")
         return AgentResult(answer, proposals)
 

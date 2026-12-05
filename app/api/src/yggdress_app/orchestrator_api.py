@@ -224,7 +224,11 @@ class Yggdrass:
         run_id = uuid.uuid4()
         model = model or self.model
         request = intake(source, payload)
-        handlers = {**self.catalog.handlers(), "search_brain": self.search_brain}
+        handlers = {
+            **self.catalog.handlers(),
+            **self.app_reads(),
+            "search_brain": self.search_brain,
+        }
         on_card = (lambda card: self._card(session, card, emit)) if hold_cards else None
         host = Host(self.skills, self.registry, handlers=handlers, on_card=on_card,
                     lessons=self.lessons)  # fmt: skip
@@ -265,6 +269,23 @@ class Yggdrass:
         emit({"card": shape(held)})
         self.hub.publish({"type": "card", "card": shape(held)})
         return held
+
+    def app_reads(self) -> dict:
+        """read_tasks / read_calendar on the app's own data, the same read the specialists use
+        (2026-12-05: the pipeline had no handler, so phone chat said the calendar was "not
+        connected yet"). Read-only; a bad range comes back as an error the model can fix."""
+        from pydantic import ValidationError
+
+        def reader(domain):
+            def read(values: dict) -> dict:
+                try:
+                    return self.app_tools.read(domain, values)
+                except (ValidationError, ValueError) as exc:
+                    return {"error": str(exc)[:300]}
+
+            return read
+
+        return {"read_tasks": reader("tasks"), "read_calendar": reader("calendar")}
 
     def search_brain(self, values: dict) -> dict:
         from urllib.parse import quote
