@@ -40,8 +40,8 @@ life area (domain) they serve.
 
 ## Tradeoffs
 
-Simplicity and safety over flexibility: user skills cannot unlock tools beyond what their
-`domains` name, cannot be edited or deleted from the app yet (add-only), and a scheduled
+Simplicity and safety over flexibility: a user skill unlocks no tools (its row has no
+`domains`; only reviewed files open the tool gate), it is instructions only, it cannot be edited or deleted from the app yet (add-only), and a scheduled
 user skill shows its cadence but is not run by a scheduler in this phase.
 
 ## Consequences
