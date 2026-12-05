@@ -33,7 +33,7 @@ from .agent_orchestrator import Yggdras
 from .agent_tools import Proposal
 from .orchestration import Checker, intake
 from .orchestration_host import Host
-from .skill_registry import registry
+from .skill_registry import merge, registry, user_rows
 from .tool_gate import Toolbelt, default_registry
 
 CARD_TTL = timedelta(minutes=30)
@@ -527,20 +527,27 @@ def yggdras_routers(state: Yggdrass, session) -> list[APIRouter]:
 
     @r.get("/skills")
     def skills(_=authenticated):
-        """The skill catalog: frontmatter only, the same cards Yggdras sees before loading."""
-        return [{"name": c.name, "description": c.description, "domains": list(c.domains)}
-                for _n, c in sorted(state.skills.cards.items())]  # fmt: skip
+        """The skill catalog: frontmatter only, the same cards Yggdras sees before loading,
+        with the user skills Manoj approved (a file name wins on a clash)."""
+        with state.database.connect() as db:
+            rows = user_rows(db)
+        return [c.view() for _n, c in sorted(merge(state.skills.cards, rows).items())]
 
     @r.get("/skills/{name}")
     def skill(name: str, _=authenticated):
-        """One skill with its instructions. Read-only: skills change through pull requests."""
-        card = state.skills.cards.get(name)
+        """One skill with its instructions. Read-only here: built-in skills change through
+        pull requests, user skills through an approved card."""
+        with state.database.connect() as db:
+            rows = user_rows(db)
+        card = merge(state.skills.cards, rows).get(name)
         if card is None:
             raise HTTPException(404, f"No skill named {name!r}.")
-        # Read the file directly so a person browsing does not count as a task loading it.
-        text = card.path.read_text(encoding="utf-8").split("---", 2)[2].strip()
-        return {"name": card.name, "description": card.description,
-                "domains": list(card.domains), "instructions": text}  # fmt: skip
+        if card.path is None:
+            text = next(r["body"] for r in rows if r["name"] == name)
+        else:
+            # Read the file directly so a person browsing does not count as a task loading it.
+            text = card.path.read_text(encoding="utf-8").split("---", 2)[2].strip()
+        return {**card.view(), "instructions": text}
 
     @r.post("/connectors/{name}")
     def switch(name: str, body: Switch, _=authenticated):

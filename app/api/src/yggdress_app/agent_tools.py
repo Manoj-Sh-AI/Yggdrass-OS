@@ -26,6 +26,42 @@ class NoteDraft(Model):
         return self
 
 
+class SkillDraft(Model):
+    """A user skill Yggdras drafted with skill-creator (Manoj, 2026-12-05). It becomes a row
+    in app.user_skills only when he approves the card; it unlocks no tools."""
+
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9-]{0,63}$")
+    area: str = Field(max_length=80)
+    description: str = Field(min_length=1, max_length=300)
+    cadence: Literal["on-demand", "scheduled"] = "on-demand"
+    schedule: str | None = Field(default=None, max_length=60)
+    input: str | None = Field(default=None, max_length=120)
+    body: str = Field(min_length=1, max_length=20000)
+
+    @model_validator(mode="after")
+    def rules(self):
+        from .skill_registry import SkillError, card, registry
+
+        try:
+            card(self.model_dump(), None, "user")  # the scanner's own rules
+        except SkillError as exc:
+            raise ValueError(str(exc)) from None
+        if self.name in registry().cards:
+            raise ValueError(f"'{self.name}' is a built-in skill; choose another name.")
+        return self
+
+
+SKILL_TOOL = {
+    "name": "propose_skill",
+    "description": (
+        "Only with the skill-creator skill, when Manoj asks to turn a routine into a skill: "
+        "draft ONE skill of his own. It is shown to him as a card and saved only if he "
+        "approves. It gives instructions only and unlocks no tools."
+    ),
+    "input_schema": SkillDraft.model_json_schema(),
+}
+
+
 class Proposal(Model):
     operation: Literal[
         "task.create",
@@ -45,6 +81,7 @@ class Proposal(Model):
         "block.update",
         "block.remove",
         "note.create",
+        "skill.create",
     ]
     id: UUID | None = None
     version: int | None = Field(default=None, ge=1, strict=True)
@@ -57,6 +94,11 @@ class Proposal(Model):
             # A brain note Yggdras drafted (Manoj, 2026-11-29: "save this conversation to my
             # brain"); it is written only when he presses Push to second brain.
             NoteDraft.model_validate(self.data)
+            if self.id is not None or self.version is not None:
+                raise ValueError("Creation cannot identify an existing item.")
+            return self
+        if self.operation == "skill.create":
+            SkillDraft.model_validate(self.data)
             if self.id is not None or self.version is not None:
                 raise ValueError("Creation cannot identify an existing item.")
             return self
@@ -324,6 +366,18 @@ class ApplicationTools:
             out = self.notes.create("agent-proposals", proposal.data["text"], proposal.data["slug"])
             note = (out or {}).get("note") or {}
             return {"note": proposal.data["slug"], "title": note.get("title", "")}
+        if proposal.operation == "skill.create":
+            # Add-only (migration 051): a name already taken is refused, never replaced.
+            skill = SkillDraft.model_validate(proposal.data)
+            added = db.execute(
+                "INSERT INTO app.user_skills(name,area,description,cadence,schedule,input,body) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (name) DO NOTHING RETURNING name",
+                (skill.name, skill.area, skill.description, skill.cadence, skill.schedule,
+                 skill.input, skill.body),
+            ).fetchone()  # fmt: skip
+            if not added:
+                raise HTTPException(409, f"You already have a skill named {skill.name!r}.")
+            return {"skill": skill.name}
         db.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         current = self.inspect(proposal, db)
         values = {"key": key, "id": proposal.id, "version": proposal.version, "data": proposal.data}

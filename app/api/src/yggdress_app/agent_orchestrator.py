@@ -8,7 +8,15 @@ from . import agent_notes, agent_skills
 from .agent_effects import Effect, drive
 from .agent_models import AgentError
 from .agent_specialists import AgentResult, Budget, Specialist
+from .agent_tools import SKILL_TOOL, Proposal, SkillDraft
 from .planning_models import Model
+
+
+def propose_skill(values: dict) -> Proposal:
+    """A skill-creator draft as a `skill.create` card; saved only when Manoj approves."""
+    skill = SkillDraft.model_validate(values)
+    return Proposal(operation="skill.create", data=skill.model_dump(),
+                    explanation=f"Add your skill “{skill.name}”: {skill.description}")  # fmt: skip
 
 
 class Delegate(Model):
@@ -72,6 +80,7 @@ class Yggdras:
         ]
         tools.append(agent_notes.TOOL)
         tools.append(agent_notes.JOURNAL_TOOL)
+        tools.append(SKILL_TOOL)
         tools.append(agent_skills.tool("yggdras"))
         system = (
             "You are Yggdras, the user's calm application coordinator. Give direct answers when tools are unnecessary. "
@@ -85,6 +94,9 @@ class Yggdras:
             "then call propose_note: it becomes a card he approves. "
             "When his own recent experience of a topic matters (how it went, what he said last "
             "time), call recent_journal: it returns only his last five journal lines on it, dated. "
+            "When the request has a chosen_skill, Manoj picked that skill for this message: "
+            "follow its instructions first (it is already loaded). Only with skill-creator "
+            "call propose_skill: a skill of his own becomes a card he approves. "
             "Preserve fixed goals. No energy rules, notification delivery or autonomous timer changes. "
             "Keep the answer concise; successful background work needs no attention-seeking commentary."
         )
@@ -131,11 +143,12 @@ class Yggdras:
                     results.append({"type": "tool_result", "tool_use_id": call["id"],
                                     "content": json.dumps({"recent_journal": lines})})  # fmt: skip
                     continue
-                if name == "propose_note":
+                if name in ("propose_note", "propose_skill"):
                     if len(proposals) >= 8:
                         raise AgentError("Too many proposed changes in one request.")
                     try:
-                        proposal = agent_notes.propose(call["input"])
+                        proposal = (agent_notes.propose(call["input"]) if name == "propose_note"
+                                    else propose_skill(call["input"]))  # fmt: skip
                     except ValueError as exc:
                         results.append({"type": "tool_result", "tool_use_id": call["id"],
                                         "content": json.dumps({"error": str(exc)[:300]}),

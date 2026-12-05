@@ -259,6 +259,33 @@ def test_the_skill_catalog_lists_cards_and_reads_one_without_counting_a_load(env
     assert one["instructions"] and not one["instructions"].startswith("---")
     assert state.skills.loads.get("send-email", 0) == before
     assert client.get("/v1/yggdras/skills/no-such-skill").status_code == 404
+    assert email["area"] == "productivity" and email["cadence"] == "on-demand"
+    assert email["source"] == "file"
+
+
+def test_the_catalog_shows_approved_user_skills_and_a_file_name_wins(env, postgres):
+    client, state, *_ = env
+    database = Database(postgres["admin"])  # the app role may not delete a skill
+    with database.connect() as db:
+        db.execute("DELETE FROM app.user_skills")
+        for name, body in (("invented-walk", "Walk the invented route."),
+                           ("send-email", "A shadow that must never show.")):  # fmt: skip
+            db.execute("INSERT INTO app.user_skills(name,area,description,input,body) "
+                       "VALUES (%s,'01-health','An invented walk.','route',%s)", (name, body))  # fmt: skip
+    try:
+        listed = {s["name"]: s for s in client.get("/v1/yggdras/skills").json()}
+        assert set(listed) == set(state.skills.cards) | {"invented-walk"}
+        assert listed["invented-walk"] == {
+            "name": "invented-walk", "description": "An invented walk.", "domains": [],
+            "area": "01-health", "cadence": "on-demand", "schedule": None, "input": "route",
+            "source": "user"}  # fmt: skip
+        assert listed["send-email"]["source"] == "file"
+        one = client.get("/v1/yggdras/skills/invented-walk").json()
+        assert one["instructions"] == "Walk the invented route."
+        assert "shadow" not in client.get("/v1/yggdras/skills/send-email").json()["instructions"]
+    finally:
+        with database.connect() as db:
+            db.execute("DELETE FROM app.user_skills")
 
 
 def test_the_catalogs_need_a_session(env):
