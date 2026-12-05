@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { DailyLogCard } from "./daily-log-card";
 import { TaskList } from "./task-list";
 import { duration as span, nowNext } from "./task-views";
-import { color, radius, space, text, touchMin, weight } from "./tokens";
+import { color, kind, radius, space, text, touchMin, weight } from "./tokens";
 import type { Snapshot } from "./types";
 import { styles } from "./ui";
 
@@ -84,7 +84,7 @@ function Header({
             next ? (next.kind === "event" ? "calendar" : "check-circle") : "sun"
           }
           size={22}
-          color={color.accent}
+          color={next?.kind === "event" ? kind.event : color.accent}
         />
         <View style={{ flex: 1 }}>
           <Text style={local.label}>

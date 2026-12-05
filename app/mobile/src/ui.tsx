@@ -116,8 +116,11 @@ export function Button({
   primary = false,
   accessibilityLabel,
   icon,
+  iconColor,
 }: {
   title: string;
+  /** The icon's colour, e.g. a kind colour (tokens.ts kind). */
+  iconColor?: string;
   /** A Feather icon before the label (Apple: icon + word, never colour alone). */
   icon?: ComponentProps<typeof Feather>["name"];
   onPress: () => void;
@@ -146,7 +149,7 @@ export function Button({
         <Feather
           name={icon}
           size={16}
-          color={primary ? colors.ink : colors.text}
+          color={iconColor || (primary ? colors.ink : colors.text)}
         />
       )}
       <Text style={[styles.buttonText, primary && { color: colors.ink }]}>
