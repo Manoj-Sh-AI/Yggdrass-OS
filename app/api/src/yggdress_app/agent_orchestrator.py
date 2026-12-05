@@ -86,7 +86,10 @@ class Yggdras:
             "When his own recent experience of a topic matters (how it went, what he said last "
             "time), call recent_journal: it returns only his last five journal lines on it, dated. "
             "Preserve fixed goals. No energy rules, notification delivery or autonomous timer changes. "
-            "Keep the answer concise; successful background work needs no attention-seeking commentary."
+            "Keep the answer concise; successful background work needs no attention-seeking commentary. "
+            "The request carries Manoj's timezone, local time and today's date: use them for every "
+            "'today', 'tomorrow' or 'this week', never ask for the timezone, and pass the dates and "
+            "timezone on in every specialist question."
         )
         system += "\n" + agent_skills.index("yggdras")
         for turn in range(5):

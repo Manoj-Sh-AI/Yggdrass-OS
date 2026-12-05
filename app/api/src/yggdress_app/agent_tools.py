@@ -108,7 +108,12 @@ class Proposal(Model):
 
 
 class ReadQuery(Model):
-    query: str = Field(default="", max_length=200)
+    query: str = Field(
+        default="",
+        max_length=200,
+        description="Optional words from a title. Leave empty to list everything in the range; "
+        "never put a person's name or a question here.",
+    )
     start: date | None = None
     end: date | None = None
     limit: int = Field(default=20, ge=1, le=40, strict=True)

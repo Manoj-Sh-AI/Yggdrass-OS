@@ -1,5 +1,7 @@
 import {
+  ALL_KINDS,
   entriesOn,
+  type Kinds,
   lanes,
   merge,
   schedule,
@@ -68,9 +70,34 @@ test("a day lists all-day items, then timed items by start, then tasks", () => {
     entriesOn(s, "2030-04-10", zone, {
       events: false,
       tasks: true,
+      routines: true,
       availability: true,
     }).map((e) => e.id),
   ).toEqual(["t"]);
+});
+
+// 2026-12-05: a routine's day (a task with a template) is its own kind with its own switch.
+test("routine days follow the Routines switch, plain tasks the Tasks switch", () => {
+  const s = {
+    tasks: [
+      { id: "plain", title: "Read", due_date: "2030-04-10", done: false },
+      {
+        id: "swim",
+        title: "Swim",
+        due_date: "2030-04-10",
+        done: false,
+        template_id: "r1",
+      },
+    ],
+    events: [],
+    date_items: [],
+    availability: [],
+  } as unknown as Snapshot;
+  const ids = (k: Partial<Kinds>) =>
+    entriesOn(s, "2030-04-10", zone, { ...ALL_KINDS, ...k }).map((e) => e.id);
+  expect(ids({})).toEqual(["plain", "swim"]);
+  expect(ids({ routines: false })).toEqual(["plain"]);
+  expect(ids({ tasks: false })).toEqual(["swim"]);
 });
 
 test("a timed item is placed in local minutes and clipped to the day", () => {

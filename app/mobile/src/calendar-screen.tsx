@@ -8,6 +8,7 @@ import { api } from "./api";
 import { EventEditor, type Selection } from "./calendar";
 import {
   ALL_KINDS,
+  isRoutine,
   entriesOn,
   lanes,
   merge,
@@ -20,6 +21,7 @@ import {
   type Kinds,
 } from "./calendar-model";
 import {
+  taskDay,
   addDays,
   clock,
   dayKey,
@@ -76,7 +78,9 @@ const monthTitle = (day: string) =>
 const filledKind = (e: Entry) => e.kind === "event" || e.kind === "allday";
 const describe = (e: Entry) =>
   e.kind === "task"
-    ? "Task"
+    ? isRoutine(e.item)
+      ? "Routine"
+      : "Task"
     : e.kind === "availability"
       ? "Availability"
       : "Event";
@@ -115,6 +119,11 @@ function Chip({
         // Kind colour (Manoj, 2026-12-05): events carry a blue leading edge; the fill
         // stays the folder colour, tasks stay neutral.
         ...(filled && { borderLeftWidth: 4, borderLeftColor: kind.event }),
+        ...(entry.kind === "task" &&
+          isRoutine(entry.item) && {
+            borderLeftWidth: 4,
+            borderLeftColor: kind.routine,
+          }),
         borderColor: look
           ? look.fill
           : filled
@@ -328,9 +337,12 @@ function MonthGrid({
                         paddingHorizontal: 2,
                         borderRadius: radius.xs,
                         overflow: "hidden",
-                        ...(filledKind(e) && {
+                        ...((filledKind(e) ||
+                          (e.kind === "task" && isRoutine(e.item))) && {
                           borderLeftWidth: 3,
-                          borderLeftColor: kind.event,
+                          borderLeftColor: filledKind(e)
+                            ? kind.event
+                            : kind.routine,
                         }),
                         color: filledKind(e) ? colors.ink : colors.text,
                         backgroundColor:
@@ -340,7 +352,6 @@ function MonthGrid({
                           e.kind === "task" && e.done ? "line-through" : "none",
                       }}
                     >
-                      {e.kind === "task" ? "○ " : ""}
                       {e.title}
                     </Text>
                   ))
@@ -630,12 +641,51 @@ function ScheduleList({
   onPickDay: (day: string) => void;
 }) {
   const days = schedule(snapshot, from, timezone, kinds);
+  // Open tasks from before today (2026-12-05: Schedule said "Nothing scheduled" while
+  // overdue tasks waited). Only on the list that starts today.
+  const overdue: Entry[] =
+    from === today && kinds.tasks
+      ? (snapshot?.tasks || [])
+          .filter((t) => {
+            const d = taskDay(t, timezone);
+            return !t.done && !isRoutine(t) && !!d && d < today;
+          })
+          .map((t) => ({
+            kind: "task",
+            id: t.id,
+            title: t.title,
+            item: t,
+            done: false,
+          }))
+      : [];
   return (
     <ScrollView
       style={{ flex: 1 }}
       contentContainerStyle={{ gap: 12, paddingBottom: 96 }}
     >
-      {!days.length && (
+      {!!overdue.length && (
+        <View style={{ gap: 6 }}>
+          <Text
+            accessibilityRole="header"
+            style={[
+              styles.text,
+              { fontWeight: weight.semibold, color: colors.error },
+            ]}
+          >
+            Overdue · {overdue.length}
+          </Text>
+          {overdue.map((e) => (
+            <Chip
+              key={e.id}
+              entry={e}
+              timezone={timezone}
+              onOpen={onOpen}
+              onToggle={onToggle}
+            />
+          ))}
+        </View>
+      )}
+      {!days.length && !overdue.length && (
         <Text style={styles.subtitle}>
           Nothing scheduled in the next few weeks.
         </Text>
@@ -1009,6 +1059,7 @@ export function Calendar({ active }: { active: boolean }) {
               [
                 ["events", "Events"],
                 ["tasks", "Tasks"],
+                ["routines", "Routines"],
                 ["availability", "Availability"],
               ] as const
             ).map(([key, label]) => (
