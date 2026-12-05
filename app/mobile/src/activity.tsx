@@ -72,7 +72,15 @@ export function when(iso: string, now = new Date()) {
 
 const tokens = (n: number) => `${n.toLocaleString("en-US")} tokens`;
 
-function Figure({ label, value, hint }: { label: string; value: string; hint?: string }) {
+function Figure({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
     <View style={{ flex: 1, gap: space(1) }}>
       <Text style={styles.label}>{label}</Text>
