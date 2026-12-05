@@ -165,7 +165,7 @@ def test_a_call_opens_with_an_instant_fixed_greeting_not_a_model_turn():
     from yggdress_app import voice_worker
 
     session = inspect.getsource(voice_worker.voice_session)
-    assert "audio.say(OPENING)" in session
+    assert "with_brief(OPENING, await brief_text())" in session and "audio.say(opening)" in session
     assert "generate_reply" not in session
     assert voice_worker.OPENING.strip()
 

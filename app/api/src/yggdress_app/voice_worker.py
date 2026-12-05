@@ -369,7 +369,25 @@ async def voice_session(ctx):
 
     ctx.add_shutdown_callback(finish)
     task = asyncio.create_task(monitor())
+    from .morning_brief import with_brief
+
     stage = "connect"
+    from .morning_brief import for_call
+    from .voice_runtime import VoiceTools
+
+    # The first call of his day opens with today's plan (Manoj, 2026-12-05). Read while
+    # the call connects, so the pickup does not wait for it.
+    briefing = asyncio.create_task(
+        asyncio.to_thread(for_call, database, VoiceTools(database, runtime.notes), identifier)
+    )
+
+    async def brief_text():
+        try:
+            return await asyncio.wait_for(briefing, timeout=8)
+        except Exception as exc:  # noqa: BLE001 -- the call goes ahead without the brief
+            logging.getLogger("yggdras.voice").error("morning brief failed: %s", type(exc).__name__)
+            return None
+
     try:
         await ctx.connect()
         from .security import token_hash
@@ -391,16 +409,17 @@ async def voice_session(ctx):
         started.append(True)
         if answerer:
             # The summary was written in the background: speak it at once, no model call.
-            opening = answerer.opening()
+            opening = with_brief(answerer.opening(), await brief_text())
             history.append({"role": "assistant", "content": opening})
             stage = "speak summary"
             audio.say(opening)  # plays in the background; setup must not wait on playout
         else:
             # A fixed greeting, spoken at once. Generating it ran the full Yggdras role (several
             # model calls) and on the hosted server Manoj heard nothing for over a minute.
-            history.append({"role": "assistant", "content": OPENING})
+            opening = with_brief(OPENING, await brief_text())
+            history.append({"role": "assistant", "content": opening})
             stage = "speak greeting"
-            audio.say(OPENING)
+            audio.say(opening)
     except Exception as exc:  # noqa: BLE001 -- credentials and transcripts must never enter logs
         # Only the step and the error type: never its message, which may hold private data.
         logging.getLogger("yggdras.voice").error(
