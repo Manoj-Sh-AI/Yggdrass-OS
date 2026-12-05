@@ -260,3 +260,46 @@ def test_the_call_loop_never_waits_on_the_database_and_the_heartbeat_survives_a_
     heartbeat = main.split("async def heartbeat():")[1].split("def on_registered")[0]
     assert heartbeat.index("try:") < heartbeat.index("asyncio.to_thread(beat)")
     assert "except Exception" in heartbeat
+
+
+def test_every_call_turn_knows_the_date_and_time_on_manojs_clock():
+    """2026-12-05: asked for today's calendar on a call, Yggdras read 29 November and did
+    not know the time."""
+    from datetime import UTC, datetime
+
+    from yggdress_app.voice_runtime import right_now
+
+    said = right_now("Europe/Berlin", datetime(2026, 12, 5, 1, 50, tzinfo=UTC))
+    assert "Saturday 05 December 2026, 02:50" in said and "today is 2026-12-05" in said
+    assert "never ask for the date or timezone" in said
+
+
+def test_a_call_remembers_everything_said_until_it_ends():
+    """2026-12-05: the call agent needs a working memory for the whole call. It used to
+    see only the last four exchanges."""
+    from yggdress_app.voice_runtime import call_memory
+
+    turns = [{"role": "user", "content": f"turn {n}"} for n in range(40)]
+    assert call_memory(turns) == turns  # a normal call is kept whole
+    long = [{"role": "user", "content": "x" * 5000} for _ in range(5)]
+    kept = call_memory(long, limit=12000)
+    assert kept == long[-2:]  # only past the size limit do the oldest turns go
+    assert call_memory([{"role": "user", "content": "y" * 20000}], limit=100)  # newest stays
+
+
+def test_yggdras_on_a_reminder_call_hears_what_was_said_before_the_hand_off():
+    from yggdress_app.voice_worker import CallYggdras
+
+    seen = []
+
+    class Runtime:
+        def turn(self, call_id, text, history):
+            seen.append(list(history))
+            return "ok"
+
+    call = [{"role": "assistant", "content": "Your swim is at six."},
+            {"role": "user", "content": "Thanks."}]  # fmt: skip
+    yggdras = CallYggdras(Runtime(), "call", call)
+    assert yggdras.turn("move it to seven") == "ok"
+    assert seen[0] == call
+    assert len(call) == 2  # the call adds this turn itself; never twice

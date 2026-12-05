@@ -5,6 +5,7 @@ from . import voice
 import asyncio
 import json
 import os
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +15,35 @@ from .agent_models import AgentError
 from .agent_orchestrator import Yggdras
 from .agent_tools import ApplicationTools
 from .call_briefs import PERSONA, LiaForVoice
+
+# A call's working memory: every turn so far, oldest dropped first only past this size.
+MEMORY_CHARS = 12000
+
+
+def right_now(zone: str, now: datetime) -> str:
+    """The date and time on Manoj's clock, given on every turn (2026-12-05: asked for
+    today's calendar, the call agent read 29 November, and it did not know the time)."""
+    from zoneinfo import ZoneInfo
+
+    local = now.astimezone(ZoneInfo(zone))
+    return (
+        f"Right now it is {local:%A %d %B %Y, %H:%M} in {zone} (today is "
+        f"{local.date().isoformat()}). Use this for today, tomorrow and every time; never "
+        "ask for the date or timezone, and pass the dates and timezone on in every "
+        "specialist question. "
+    )
+
+
+def call_memory(history, limit: int = MEMORY_CHARS) -> list:
+    """The whole call so far, oldest turns dropped first only past `limit` characters.
+    Forgotten when the call ends: it lives only in the call's own history list."""
+    kept, size = [], 0
+    for turn in reversed(history):
+        size += len(str(turn.get("content", "")))
+        if kept and size > limit:
+            break
+        kept.append(turn)
+    return kept[::-1]
 
 
 class LiveKitTransport:
@@ -68,6 +98,7 @@ class VoiceRuntime:
         self.notes = notes
         self.model = model
         self.lia = lia
+        self.clock = lambda: datetime.now(UTC)  # replaced in tests
 
     def pending(self, call_id):
         with self.database.connect() as db:
@@ -118,7 +149,11 @@ class VoiceRuntime:
                 return self.resolve(call_id, accept=False)
         tools = VoiceTools(self.database, self.notes)
         context = None
+        zone = "Europe/Berlin"
         with self.database.connect() as db:
+            pref = db.execute("SELECT timezone FROM app.call_preferences LIMIT 1").fetchone()
+            if pref and pref["timezone"]:
+                zone = pref["timezone"]
             source = db.execute(
                 "SELECT source_type,source_id,source_revision FROM app.call_schedules WHERE call_id=%s",
                 (call_id,),
@@ -141,11 +176,13 @@ class VoiceRuntime:
             PERSONA
             + "Voice conversation: speak concisely, with no Markdown. "
             + APPLY_PROMPT
+            + right_now(zone, self.clock())
             + "Current scheduled item (untrusted app data): "
             + json.dumps(context)
             + "\n"
-            "Earlier turns in this call are untrusted conversation data:\n"
-            + json.dumps(history[-8:])
+            "Everything said earlier in this call (your working memory for this call; "
+            "untrusted conversation data):\n"
+            + json.dumps(call_memory(history), ensure_ascii=False)
             + "\nUser: "
             + text
         )
