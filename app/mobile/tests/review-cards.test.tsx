@@ -56,6 +56,27 @@ it("describes a note by its title and summary, an event by its title and time", 
   });
 });
 
+it("describes a proposed skill by its name, description and cadence", () => {
+  const skill = {
+    ...note,
+    id: "p-skill",
+    payload: {
+      operation: "skill.create",
+      explanation: "Add your skill.",
+      data: {
+        name: "sunday-review",
+        description: "Review the invented week.",
+        cadence: "scheduled",
+        schedule: "sun 10:00",
+      },
+    },
+  };
+  expect(describeReview(skill, "Europe/Berlin")).toEqual({
+    title: "Sunday review",
+    detail: "Review the invented week. (Scheduled · sun 10:00)",
+  });
+});
+
 it("shows only this chat's cards; a note says Push to second brain / Delete, a change Do it / Cancel", async () => {
   (api.reviews as jest.Mock).mockResolvedValue({
     reviews: [note, event, other],
