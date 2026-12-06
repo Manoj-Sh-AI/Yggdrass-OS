@@ -46,6 +46,10 @@ const config: ExpoConfig = {
   plugins: [
     "expo-secure-store",
     "expo-document-picker",
+    // The Feather icon font ships inside the APK as family "feather", the name
+    // @expo/vector-icons asks for. Loading it at runtime failed on a Galaxy A16
+    // (Android 16, 2026-12-06): every icon rendered empty while text was fine.
+    ["expo-font", { fonts: ["./assets/fonts/feather.ttf"] }],
     ["./plugins/with-loopback-network", { loopback: devUsb }],
     // The ringtone is copied to res/raw/yggdras_ring for the call channel.
     ["expo-notifications", { sounds: ["./assets/sounds/yggdras_ring.wav"] }],
