@@ -60,6 +60,9 @@ async function proxy(
     !mobile &&
     !routines &&
     !callRoutes.test(path) &&
+    // The Activity page (GET /v1/activity, read-only). 2026-12-06: missing here, so the
+    // page only ever showed "Unknown application endpoint."
+    path !== "activity" &&
     path !== "graph/status"
   )
     return NextResponse.json(
